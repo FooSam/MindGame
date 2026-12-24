@@ -27,7 +27,15 @@ class LocalizationCompletenessTest {
         "confirm", "cancel", "state_enabled", "state_disabled", "about_section_title",
         "theme_snow_white", "theme_dark", "theme_mechanical", "theme_cute",
         "diff_beginner", "diff_intermediate", "diff_advanced", "diff_hard", "diff_hell", "diff_epic",
-        "game_completed", "your_time", "play_again", "back_to_menu", "watch_ad_button", "hint", "speed_match_skip", "cattrap_diff_desc_beginner", "cattrap_diff_desc_intermediate", "cattrap_diff_desc_advanced", "cattrap_diff_desc_epic", "cattrap_tool_guide_title", "cattrap_tool_ad_hint"
+        "game_completed", "your_time", "play_again", "back_to_menu", "watch_ad_button", "hint", "speed_match_skip",
+        "cattrap_diff_desc_beginner", "cattrap_diff_desc_intermediate", "cattrap_diff_desc_advanced", "cattrap_diff_desc_epic",
+        "cattrap_tool_guide_title", "cattrap_tool_ad_hint",
+        "game_emoji_riddle", "game_emoji_riddle_desc", "spotlight_banner_emoji_riddle", "emojiriddle_chinese_badge",
+        "emojiriddle_cat_all", "emojiriddle_cat_idiom", "emojiriddle_cat_slang", "emojiriddle_cat_food",
+        "emojiriddle_cat_media", "emojiriddle_cat_place", "emojiriddle_cat_person", "emojiriddle_cat_object",
+        "emojiriddle_mode_endless", "emojiriddle_mode_timed", "emojiriddle_lb_3m", "emojiriddle_lb_5m", "emojiriddle_lb_10m",
+        "emojiriddle_tool_reveal", "emojiriddle_tool_mist", "emojiriddle_tool_skip",
+        "emojiriddle_share_line", "emojiriddle_explain_title", "emojiriddle_pause_title", "emojiriddle_victory_title"
     )
 
     @Test

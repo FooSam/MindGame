@@ -64,7 +64,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.audio.SoundManager
+import com.example.ui.components.drawPbrTextureBackdrop
+import com.example.ui.components.rememberGameTextureBitmap
 import com.example.data.model.AppLanguage
 import com.example.data.model.GameDifficulty
 import com.example.data.model.Localization
@@ -378,6 +381,7 @@ fun NightMarketPinballScreen(
                 val canvasHeight = constraints.maxHeight.toFloat()
                 val scaleX = canvasWidth / engine.virtualWidth
                 val scaleY = canvasHeight / engine.virtualHeight
+                val cypressWoodTexture = rememberGameTextureBitmap(R.drawable.tex_night_market_cypress)
 
                 Canvas(
                     modifier = Modifier
@@ -427,7 +431,8 @@ fun NightMarketPinballScreen(
                         alleyRightX = alleyRightX,
                         plungerDragDistance = plungerDragDistance,
                         maxDragDistance = maxDragDistance,
-                        isGameOver = isGameOver
+                        isGameOver = isGameOver,
+                        cypressWoodTexture = cypressWoodTexture
                     )
 
                     // 2. 繪製底部深木格獎勵槽與紅絲絨吸震墊 (Vintage Reward Slots)
@@ -710,12 +715,24 @@ private fun DrawScope.drawTaiwanVintageNightMarketCabinet(
     alleyRightX: Float,
     plungerDragDistance: Float,
     maxDragDistance: Float,
-    isGameOver: Boolean
+    isGameOver: Boolean,
+    cypressWoodTexture: androidx.compose.ui.graphics.ImageBitmap? = null
 ) {
-    // 1. 溫潤紅檜原木多層漸層木紋底板
+    // 1. 溫潤紅檜原木多層漸層木紋底板 + 離線預製 PBR 紅檜木紋貼圖
     drawRect(
         brush = Brush.verticalGradient(
             colors = listOf(Color(0xFF5D4037), Color(0xFF4E342E), Color(0xFF2E1C14))
+        )
+    )
+    drawPbrTextureBackdrop(texture = cypressWoodTexture, alpha = 0.78f)
+    // 柔和暗角漸層確保黃銅釘與鍍鉻鋼珠高對比立體感
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF1F120C).copy(alpha = 0.18f),
+                Color.Transparent,
+                Color(0xFF1A0E09).copy(alpha = 0.34f)
+            )
         )
     )
 

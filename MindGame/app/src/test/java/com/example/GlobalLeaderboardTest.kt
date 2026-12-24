@@ -120,6 +120,43 @@ class GlobalLeaderboardTest {
     }
 
     @Test
+    fun testGetAllBestScoresPerGameAndDifficultyForSyncAll() = runBlocking {
+        val fakeDao = object : com.example.data.db.ScoreDao {
+            private val items = mutableListOf(
+                // 分數型遊戲：應選最高分 900（同分選早 timestamp）
+                com.example.data.db.ScoreRecord(id = 1, playerName = "P1", categoryKey = "C", gameTypeKey = GameType.SPEED_MATCH.key, difficultyKey = GameDifficulty.BEGINNER.key, score = 600, timeMillis = 30000L, timestamp = 100L),
+                com.example.data.db.ScoreRecord(id = 2, playerName = "P1", categoryKey = "C", gameTypeKey = GameType.SPEED_MATCH.key, difficultyKey = GameDifficulty.BEGINNER.key, score = 900, timeMillis = 28000L, timestamp = 200L),
+                com.example.data.db.ScoreRecord(id = 3, playerName = "P1", categoryKey = "C", gameTypeKey = GameType.SPEED_MATCH.key, difficultyKey = GameDifficulty.BEGINNER.key, score = 900, timeMillis = 25000L, timestamp = 150L),
+                // 時間型遊戲：應選最短時間 8000ms
+                com.example.data.db.ScoreRecord(id = 4, playerName = "P1", categoryKey = "C", gameTypeKey = GameType.FOCUS_TEST.key, difficultyKey = GameDifficulty.HARD.key, score = 0, timeMillis = 12000L, timestamp = 100L),
+                com.example.data.db.ScoreRecord(id = 5, playerName = "P1", categoryKey = "C", gameTypeKey = GameType.FOCUS_TEST.key, difficultyKey = GameDifficulty.HARD.key, score = 0, timeMillis = 8000L, timestamp = 300L),
+                // 數獨型遊戲：應先選錯誤數少 (0)，再選時間短
+                com.example.data.db.ScoreRecord(id = 6, playerName = "P1", categoryKey = "C", gameTypeKey = GameType.SUDOKU.key, difficultyKey = GameDifficulty.BEGINNER.key, score = 0, timeMillis = 20000L, wrongCount = 2, timestamp = 100L),
+                com.example.data.db.ScoreRecord(id = 7, playerName = "P1", categoryKey = "C", gameTypeKey = GameType.SUDOKU.key, difficultyKey = GameDifficulty.BEGINNER.key, score = 0, timeMillis = 35000L, wrongCount = 0, timestamp = 200L)
+            )
+            override fun getTopScoresByTime(categoryKey: String, gameTypeKey: String, difficultyKey: String, limit: Int) = kotlinx.coroutines.flow.flowOf(emptyList<com.example.data.db.ScoreRecord>())
+            override fun getTopScoresBySudoku(categoryKey: String, gameTypeKey: String, difficultyKey: String, limit: Int) = kotlinx.coroutines.flow.flowOf(emptyList<com.example.data.db.ScoreRecord>())
+            override fun getTopScoresByScore(categoryKey: String, gameTypeKey: String, difficultyKey: String, limit: Int) = kotlinx.coroutines.flow.flowOf(emptyList<com.example.data.db.ScoreRecord>())
+            override suspend fun getAllScoresOnce(): List<com.example.data.db.ScoreRecord> = items.toList()
+            override suspend fun insertScore(score: com.example.data.db.ScoreRecord) { items.add(score) }
+            override suspend fun clearGameScores(categoryKey: String, gameTypeKey: String, difficultyKey: String) {}
+        }
+
+        val repo = com.example.data.db.ScoreRepository(fakeDao)
+        val bestList = repo.getAllBestScoresPerGameAndDifficulty()
+        assertEquals(3, bestList.size)
+
+        val bestSpeed = bestList.first { it.gameTypeKey == GameType.SPEED_MATCH.key }
+        assertEquals("同分應優先選擇紀錄時間較早者", 3L, bestSpeed.id)
+
+        val bestFocus = bestList.first { it.gameTypeKey == GameType.FOCUS_TEST.key }
+        assertEquals("時間型應選擇最短時間", 5L, bestFocus.id)
+
+        val bestSudoku = bestList.first { it.gameTypeKey == GameType.SUDOKU.key }
+        assertEquals("數獨應優先選擇錯誤次數最少者", 7L, bestSudoku.id)
+    }
+
+    @Test
     fun testSameScoreRetainsScoreButUpdatesPlayerNameAndCountry() = runBlocking {
         val repo = GlobalLeaderboardRepository(customServerUrl = "")
         val myId = "player_rename_test_id"

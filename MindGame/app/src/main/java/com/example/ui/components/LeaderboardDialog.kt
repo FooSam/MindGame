@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -110,6 +111,8 @@ fun LeaderboardDialog(
     currentMonth: String = "",
     isFetchingGlobal: Boolean = false,
     isUploadingGlobal: Boolean = false,
+    isSyncingAllGlobal: Boolean = false,
+    syncProgressText: String? = null,
     isFetchingHotGames: Boolean = false,
     initialMainTab: LeaderboardMainTab = LeaderboardMainTab.RECORDS,
     language: AppLanguage,
@@ -117,6 +120,7 @@ fun LeaderboardDialog(
     onGameSelected: (GameType) -> Unit = {},
     onClearScores: () -> Unit,
     onUploadToGlobal: () -> Unit = {},
+    onSyncAllToGlobal: () -> Unit = {},
     onRefreshGlobal: () -> Unit = {},
     onRefreshHotGames: () -> Unit = {},
     onPlayGame: (GameType) -> Unit = {},
@@ -425,7 +429,8 @@ fun LeaderboardDialog(
 
                 // Difficulty Selector Tabs
                 val isFruitMaster = selectedGameType == GameType.FRUIT_MASTER
-                val difficulties = if (isFruitMaster) {
+                val isEmojiRiddle = selectedGameType == GameType.EMOJI_RIDDLE
+                val difficulties = if (isFruitMaster || isEmojiRiddle) {
                     listOf(GameDifficulty.BEGINNER, GameDifficulty.INTERMEDIATE, GameDifficulty.ADVANCED)
                 } else {
                     GameDifficulty.entries
@@ -438,14 +443,18 @@ fun LeaderboardDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     difficulties.forEach { diff ->
-                        val labelKey = if (isFruitMaster) {
-                            when (diff) {
+                        val labelKey = when {
+                            isFruitMaster -> when (diff) {
                                 GameDifficulty.BEGINNER -> "mode_heartbeat_slicer"
                                 GameDifficulty.INTERMEDIATE -> "mode_blade_and_bomb"
                                 else -> "mode_workshop"
                             }
-                        } else {
-                            when (diff) {
+                            isEmojiRiddle -> when (diff) {
+                                GameDifficulty.BEGINNER -> "emojiriddle_lb_3m"
+                                GameDifficulty.INTERMEDIATE -> "emojiriddle_lb_5m"
+                                else -> "emojiriddle_lb_10m"
+                            }
+                            else -> when (diff) {
                                 GameDifficulty.BEGINNER -> "diff_name_beginner"
                                 GameDifficulty.INTERMEDIATE -> "diff_name_intermediate"
                                 GameDifficulty.ADVANCED -> "diff_name_advanced"
@@ -811,53 +820,103 @@ fun LeaderboardDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Upload to Global Button
-                    Button(
-                        onClick = onUploadToGlobal,
-                        enabled = !isUploadingGlobal && scores.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        ),
-                        shape = RoundedCornerShape(12.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isUploadingGlobal) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = Localization.getString("uploading", language),
-                                fontSize = 12.sp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.CloudUpload,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = Localization.getString("upload_to_global", language),
-                                fontSize = 12.sp
-                            )
+                        // Sync All Best Scores Button (簡短俐落：全部同步 / Sync All)
+                        Button(
+                            onClick = onSyncAllToGlobal,
+                            enabled = !isSyncingAllGlobal && !isUploadingGlobal,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            if (isSyncingAllGlobal) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (!syncProgressText.isNullOrBlank()) {
+                                        "${Localization.getString("syncing_progress", language)} $syncProgressText"
+                                    } else {
+                                        Localization.getString("syncing_progress", language)
+                                    },
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.CloudUpload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = Localization.getString("sync_all_scores", language),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        // Upload Current Single Game/Difficulty Button
+                        if (scores.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = onUploadToGlobal,
+                                enabled = !isUploadingGlobal && !isSyncingAllGlobal,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                if (isUploadingGlobal) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(13.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text(
+                                        text = Localization.getString("upload_current", language),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (activeTab == LeaderboardTab.LOCAL && scores.isNotEmpty()) {
-                            TextButton(onClick = onClearScores) {
+                            TextButton(
+                                onClick = onClearScores,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
                                 Text(
                                     text = Localization.getString("clear_records", language),
                                     color = MaterialTheme.colorScheme.error,
-                                    fontSize = 12.sp
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
 
-                        TextButton(onClick = onDismiss) {
-                            Text(text = Localization.getString("confirm", language))
+                        TextButton(
+                            onClick = onDismiss,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = Localization.getString("confirm", language),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }

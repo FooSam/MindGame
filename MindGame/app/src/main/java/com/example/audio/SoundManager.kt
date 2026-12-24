@@ -2,11 +2,16 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.SoundPool
+import android.os.Build
 import com.example.R
+import com.example.data.model.GameType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -35,6 +40,41 @@ object SoundManager {
     private var isAppInForeground: Boolean = true
 
     private var currentTrackResId: Int? = null
+    private var currentGameType: GameType? = null
+    private var fadeJob: Job? = null
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus: Boolean = false
+    private var pausedByAudioFocus: Boolean = false
+
+    private const val TARGET_BGM_VOLUME = 0.35f
+    private const val DUCKED_BGM_VOLUME = 0.10f
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (mediaPlayer?.isPlaying == true) {
+                    pausedByAudioFocus = true
+                    pauseBgm()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                try {
+                    mediaPlayer?.setVolume(DUCKED_BGM_VOLUME, DUCKED_BGM_VOLUME)
+                } catch (_: Exception) {}
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                if (pausedByAudioFocus && isBgmEnabled && isAppInForeground) {
+                    pausedByAudioFocus = false
+                    resumeBgm()
+                } else {
+                    fadeVolume(DUCKED_BGM_VOLUME, TARGET_BGM_VOLUME, 300L)
+                }
+            }
+        }
+    }
 
     val bgmTracks = listOf(
         R.raw.bgm_01_little_idea,
@@ -47,7 +87,8 @@ object SoundManager {
         R.raw.bgm_08_lofi_study,
         R.raw.bgm_09_clay_zen,
         R.raw.bgm_10_peaceful_piano,
-        R.raw.bgm_11_ceramic_breeze
+        R.raw.bgm_11_ceramic_breeze,
+        R.raw.bgm_12_emoji_riddle
     )
 
     private val allSfxResources = listOf(
@@ -79,6 +120,11 @@ object SoundManager {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        audioManager = try {
+            context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        } catch (_: Exception) {
+            null
+        }
         initSoundPool(context)
     }
 
@@ -240,6 +286,21 @@ object SoundManager {
         playSfx(R.raw.sfx_env_tile_drop, volume = 0.95f, randomizePitch = true)
     }
 
+    /** 3D 玉石鍵帽選字清脆落槽音 (±4% 微音高隨機化防疲勞) */
+    fun playJadeKeycapTap() {
+        playSfx(R.raw.sfx_env_tile_drop, volume = 0.92f, baseRate = 1.08f, randomizePitch = true)
+    }
+
+    /** 腦洞靈光一字提示音 */
+    fun playRiddleHintChime() {
+        playSfx(R.raw.sfx_env_hint_ping, volume = 0.95f)
+    }
+
+    /** 掃除迷霧炸飛干擾字清脆氣泡音 */
+    fun playMistEliminatePop() {
+        playSfx(R.raw.sfx_fx_juicy_pop, volume = 0.92f, randomizePitch = true)
+    }
+
     /** 切片工坊圓潤木質砧板打擊音 (Woodblock ASMR) */
     fun playWoodblockChop() {
         playSfx(R.raw.sfx_env_tile_drop, volume = 0.95f, randomizePitch = true)
@@ -358,8 +419,125 @@ object SoundManager {
     }
 
     // ==========================================
-    // 背景音樂管理 (BGM Controller)
+    // 背景音樂管理 (BGM Controller + AudioFocus + Crossfade + 情境選曲)
     // ==========================================
+
+    /**
+     * 依遊戲類型取得對應之情境曲風池（未來替換 Lyria 4 母帶曲目時直接無縫對應）
+     */
+    fun getBgmPoolForGame(gameType: GameType?): List<Int> {
+        return when (gameType) {
+            GameType.FOCUS_TEST,
+            GameType.FOCUS_TRAIN,
+            GameType.SUDOKU,
+            GameType.CAT_SUDOKU,
+            GameType.LASER_MAZE,
+            GameType.GLASS_PUZZLE_CUBE -> listOf(
+                R.raw.bgm_08_lofi_study,
+                R.raw.bgm_09_clay_zen,
+                R.raw.bgm_10_peaceful_piano,
+                R.raw.bgm_11_ceramic_breeze,
+                R.raw.bgm_05_caves_of_dawn
+            )
+            GameType.SPEED_MATCH,
+            GameType.STROOP_EFFECT,
+            GameType.BRAIN_IN_TROUBLE,
+            GameType.AVATAR_WHACK,
+            GameType.FRUIT_MASTER,
+            GameType.PINBALL_FLIPPER -> listOf(
+                R.raw.bgm_06_battle_dragons,
+                R.raw.bgm_02_sunny,
+                R.raw.bgm_03_light_playful,
+                R.raw.bgm_04_refreshing
+            )
+            GameType.NIGHT_MARKET_PINBALL,
+            GameType.CAT_TRAP,
+            GameType.BLOCK_PUZZLE,
+            GameType.TURTLE_SOUP -> listOf(
+                R.raw.bgm_01_little_idea,
+                R.raw.bgm_07_melody_nature,
+                R.raw.bgm_03_light_playful,
+                R.raw.bgm_09_clay_zen
+            )
+            GameType.EMOJI_RIDDLE -> listOf(
+                R.raw.bgm_12_emoji_riddle,
+                R.raw.bgm_01_little_idea,
+                R.raw.bgm_03_light_playful,
+                R.raw.bgm_09_clay_zen
+            )
+            null -> bgmTracks
+        }
+    }
+
+    private fun requestBgmAudioFocus(): Boolean {
+        val am = audioManager ?: return true
+        return try {
+            val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener(audioFocusChangeListener)
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    audioFocusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+            hasAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+            hasAudioFocus
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun abandonBgmAudioFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusChangeListener)
+            }
+        } catch (_: Exception) {
+        } finally {
+            hasAudioFocus = false
+            pausedByAudioFocus = false
+        }
+    }
+
+    private fun fadeVolume(from: Float, to: Float, durationMs: Long = 400L) {
+        fadeJob?.cancel()
+        val player = mediaPlayer ?: return
+        fadeJob = scope.launch {
+            val steps = 8
+            val stepDelay = (durationMs / steps).coerceAtLeast(20L)
+            for (i in 1..steps) {
+                val fraction = i.toFloat() / steps
+                val vol = (from + (to - from) * fraction).coerceIn(0f, 1f)
+                try {
+                    if (mediaPlayer === player) {
+                        player.setVolume(vol, vol)
+                    } else {
+                        break
+                    }
+                } catch (_: Exception) {
+                    break
+                }
+                delay(stepDelay)
+            }
+        }
+    }
 
     fun onAppFocusChanged(isFocused: Boolean) {
         isAppInForeground = isFocused
@@ -371,6 +549,7 @@ object SoundManager {
     }
 
     fun pauseBgm() {
+        fadeJob?.cancel()
         try {
             if (mediaPlayer?.isPlaying == true) {
                 mediaPlayer?.pause()
@@ -380,9 +559,12 @@ object SoundManager {
 
     fun resumeBgm() {
         if (!isBgmEnabled || !isAppInForeground) return
+        if (!requestBgmAudioFocus()) return
         try {
             if (mediaPlayer != null) {
+                mediaPlayer?.setVolume(0.02f, 0.02f)
                 mediaPlayer?.start()
+                fadeVolume(0.02f, TARGET_BGM_VOLUME, 350L)
             } else {
                 playRandomBgm()
             }
@@ -401,13 +583,26 @@ object SoundManager {
     }
 
     fun stopBgm() {
+        fadeJob?.cancel()
         try {
             mediaPlayer?.stop()
             mediaPlayer?.release()
         } catch (_: Exception) {
         } finally {
             mediaPlayer = null
+            abandonBgmAudioFocus()
         }
+    }
+
+    fun playBgmForGame(gameType: GameType?) {
+        currentGameType = gameType
+        if (!isBgmEnabled || !isAppInForeground) return
+        val pool = getBgmPoolForGame(gameType)
+        // 若目前正在播放的曲目已屬於此遊戲情境池且正在播放中，平滑維持不中斷
+        if (mediaPlayer?.isPlaying == true && currentTrackResId != null && currentTrackResId in pool) {
+            return
+        }
+        playRandomBgm(forceNew = true)
     }
 
     fun onGameSwitched() {
@@ -419,10 +614,11 @@ object SoundManager {
     fun playRandomBgm(forceNew: Boolean = false) {
         if (!isBgmEnabled || !isAppInForeground) return
         val context = appContext ?: return
-        val availableTracks = if (bgmTracks.size > 1 && currentTrackResId != null) {
-            bgmTracks.filter { it != currentTrackResId }
+        val pool = getBgmPoolForGame(currentGameType)
+        val availableTracks = if (pool.size > 1 && currentTrackResId != null) {
+            pool.filter { it != currentTrackResId }
         } else {
-            bgmTracks
+            pool
         }
         val nextResId = availableTracks.randomOrNull() ?: return
         playTrack(context, nextResId)
@@ -430,6 +626,7 @@ object SoundManager {
 
     private fun playTrack(context: Context, resId: Int) {
         stopBgm()
+        if (!requestBgmAudioFocus()) return
         try {
             currentTrackResId = resId
             mediaPlayer = MediaPlayer.create(context, resId)?.apply {
@@ -439,12 +636,15 @@ object SoundManager {
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                setVolume(0.35f, 0.35f)
+                setVolume(0.02f, 0.02f)
                 isLooping = false
                 setOnCompletionListener {
                     playRandomBgm(forceNew = true)
                 }
                 start()
+            }
+            if (mediaPlayer != null) {
+                fadeVolume(0.02f, TARGET_BGM_VOLUME, 400L)
             }
         } catch (_: Exception) {
             mediaPlayer = null

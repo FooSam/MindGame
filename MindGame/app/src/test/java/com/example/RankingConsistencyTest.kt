@@ -45,7 +45,8 @@ class RankingConsistencyTest {
                 GameType.PINBALL_FLIPPER,
                 GameType.NIGHT_MARKET_PINBALL,
                 GameType.BRAIN_IN_TROUBLE,
-                GameType.CAT_TRAP -> {
+                GameType.CAT_TRAP,
+                GameType.EMOJI_RIDDLE -> {
                     assertEquals("${game.key} 應為 SCORE_DESC", RankingType.SCORE_DESC, game.rankingType)
                 }
             }

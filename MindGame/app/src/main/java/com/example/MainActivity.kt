@@ -49,6 +49,7 @@ import com.example.ui.screens.NightMarketPinballScreen
 import com.example.ui.screens.BrainInTroubleScreen
 import com.example.ui.screens.LaserMazeScreen
 import com.example.ui.screens.CatTrapScreen
+import com.example.ui.screens.emojiriddle.EmojiRiddleScreen
 import com.example.ui.screens.turtlesoup.TurtleSoupScreen
 import com.example.ui.screens.turtlesoup.TurtleSoupPlayState
 import com.example.game.sudoku.SudokuConfig
@@ -237,6 +238,32 @@ fun MainApp(viewModel: GameViewModel) {
     val catTrapShowRewardAdDialog by viewModel.catTrapShowRewardAdDialog.collectAsStateWithLifecycle()
     val catTrapPendingRewardTool by viewModel.catTrapPendingRewardTool.collectAsStateWithLifecycle()
 
+    // Emoji Riddle state
+    val emojiRiddleStatus by viewModel.emojiRiddleStatus.collectAsStateWithLifecycle()
+    val emojiRiddleMode by viewModel.emojiRiddleMode.collectAsStateWithLifecycle()
+    val emojiRiddleDuration by viewModel.emojiRiddleDuration.collectAsStateWithLifecycle()
+    val emojiRiddleCategory by viewModel.emojiRiddleCategory.collectAsStateWithLifecycle()
+    val emojiRiddleQuestionDifficulty by viewModel.emojiRiddleQuestionDifficulty.collectAsStateWithLifecycle()
+    val emojiRiddleCurrent by viewModel.emojiRiddleCurrent.collectAsStateWithLifecycle()
+    val emojiRiddleSlots by viewModel.emojiRiddleSlots.collectAsStateWithLifecycle()
+    val emojiRiddleKeycaps by viewModel.emojiRiddleKeycaps.collectAsStateWithLifecycle()
+    val emojiRiddleScore by viewModel.emojiRiddleScore.collectAsStateWithLifecycle()
+    val emojiRiddleCombo by viewModel.emojiRiddleCombo.collectAsStateWithLifecycle()
+    val emojiRiddleMaxCombo by viewModel.emojiRiddleMaxCombo.collectAsStateWithLifecycle()
+    val emojiRiddleSolvedInRound by viewModel.emojiRiddleSolvedInRound.collectAsStateWithLifecycle()
+    val emojiRiddleRemainingMs by viewModel.emojiRiddleRemainingMs.collectAsStateWithLifecycle()
+    val emojiRiddleRevealCount by viewModel.emojiRiddleRevealCount.collectAsStateWithLifecycle()
+    val emojiRiddleMistCount by viewModel.emojiRiddleMistCount.collectAsStateWithLifecycle()
+    val emojiRiddleSkipCount by viewModel.emojiRiddleSkipCount.collectAsStateWithLifecycle()
+    val emojiRiddleWrongShake by viewModel.emojiRiddleWrongShake.collectAsStateWithLifecycle()
+    val emojiRiddleLastEarnedPoints by viewModel.emojiRiddleLastEarnedPoints.collectAsStateWithLifecycle()
+    val emojiRiddleCategorySolvedCount by viewModel.emojiRiddleCategorySolvedCount.collectAsStateWithLifecycle()
+    val emojiRiddleCategoryTotalCount by viewModel.emojiRiddleCategoryTotalCount.collectAsStateWithLifecycle()
+    val emojiRiddleHistory by viewModel.emojiRiddleHistory.collectAsStateWithLifecycle()
+    val emojiRiddleStars by viewModel.emojiRiddleStars.collectAsStateWithLifecycle()
+    val emojiRiddleShowBriefing by viewModel.emojiRiddleShowBriefing.collectAsStateWithLifecycle()
+    val emojiRiddlePendingAdTool by viewModel.emojiRiddlePendingAdTool.collectAsStateWithLifecycle()
+
     val leaderboardList by viewModel.leaderboardList.collectAsStateWithLifecycle()
     val globalLeaderboardList by viewModel.globalLeaderboardList.collectAsStateWithLifecycle()
     val myGlobalRankEntry by viewModel.myGlobalRankEntry.collectAsStateWithLifecycle()
@@ -257,13 +284,33 @@ fun MainApp(viewModel: GameViewModel) {
     val hotGamesList by viewModel.hotGamesList.collectAsStateWithLifecycle()
     val totalVotersCount by viewModel.totalVotersCount.collectAsStateWithLifecycle()
     val isFetchingHotGames by viewModel.isFetchingHotGames.collectAsStateWithLifecycle()
+    val isSyncingAllGlobalScores by viewModel.isSyncingAllGlobalScores.collectAsStateWithLifecycle()
+    val globalSyncProgress by viewModel.globalSyncProgress.collectAsStateWithLifecycle()
     val isSubmittingVotes by viewModel.isSubmittingVotes.collectAsStateWithLifecycle()
     val showFavoriteVoteDialog by viewModel.showFavoriteVoteDialog.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    LaunchedEffect(currentScreen, selectedGameType) {
+        val activeGame = if (currentScreen == ScreenState.HOME || currentScreen == ScreenState.CATEGORY_DETAIL || currentScreen == ScreenState.CASUAL_CATEGORY) {
+            null
+        } else {
+            selectedGameType
+        }
+        SoundManager.playBgmForGame(activeGame)
+    }
     LaunchedEffect(globalUploadMessage) {
-        globalUploadMessage?.let { msgKey ->
-            val text = com.example.data.model.Localization.getString(msgKey, language)
+        globalUploadMessage?.let { rawMsg ->
+            val text = when {
+                rawMsg.startsWith("sync_all_success:") -> {
+                    val count = rawMsg.substringAfter(":")
+                    "${com.example.data.model.Localization.getString("sync_all_success", language)} ($count)"
+                }
+                rawMsg.startsWith("sync_all_partial:") -> {
+                    val detail = rawMsg.substringAfter(":")
+                    "${com.example.data.model.Localization.getString("sync_all_partial", language)} ($detail)"
+                }
+                else -> com.example.data.model.Localization.getString(rawMsg, language)
+            }
             Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
             viewModel.clearGlobalUploadMessage()
         }
@@ -329,6 +376,11 @@ fun MainApp(viewModel: GameViewModel) {
             AdManager.recordGameFinished(context as? Activity)
         }
     }
+    LaunchedEffect(emojiRiddleStatus) {
+        if (emojiRiddleStatus == com.example.game.emojiriddle.EmojiRiddleStatus.COMPLETED) {
+            AdManager.recordGameFinished(context as? Activity)
+        }
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -366,7 +418,7 @@ fun MainApp(viewModel: GameViewModel) {
                     onChangeNameClick = { viewModel.openNameDialog() },
                     onCategoryClick = { viewModel.selectCategory(it) },
                     onFeaturedBannerClick = {
-                        viewModel.openFeaturedGameDirectly(com.example.data.model.GameType.CAT_TRAP)
+                        viewModel.openFeaturedGameDirectly(com.example.data.model.GameType.EMOJI_RIDDLE)
                     }
                 )
             }
@@ -386,7 +438,7 @@ fun MainApp(viewModel: GameViewModel) {
                     onLeaderboardClick = {
                         val targetGame = expandedGameType ?: when (selectedCategory) {
                             com.example.data.model.GameCategory.DEDUCTION -> com.example.data.model.GameType.TURTLE_SOUP
-                            com.example.data.model.GameCategory.BRAIN -> com.example.data.model.GameType.GLASS_PUZZLE_CUBE
+                            com.example.data.model.GameCategory.BRAIN -> com.example.data.model.GameType.EMOJI_RIDDLE
                             com.example.data.model.GameCategory.TEST -> com.example.data.model.GameType.STROOP_EFFECT
                             com.example.data.model.GameCategory.CASUAL -> com.example.data.model.GameType.FRUIT_MASTER
                         }
@@ -822,6 +874,68 @@ fun MainApp(viewModel: GameViewModel) {
                     onGameInterrupted = { AdManager.recordGameInterrupted(context as? Activity) }
                 )
             }
+
+            ScreenState.EMOJI_RIDDLE_GAME -> {
+                EmojiRiddleScreen(
+                    language = language,
+                    appTheme = appTheme,
+                    status = emojiRiddleStatus,
+                    playMode = emojiRiddleMode,
+                    duration = emojiRiddleDuration,
+                    selectedCategory = emojiRiddleCategory,
+                    questionDifficulty = emojiRiddleQuestionDifficulty,
+                    currentRiddle = emojiRiddleCurrent,
+                    answerSlots = emojiRiddleSlots,
+                    keycaps = emojiRiddleKeycaps,
+                    score = emojiRiddleScore,
+                    combo = emojiRiddleCombo,
+                    maxCombo = emojiRiddleMaxCombo,
+                    solvedInRound = emojiRiddleSolvedInRound,
+                    remainingTimeMs = emojiRiddleRemainingMs,
+                    revealToolCount = emojiRiddleRevealCount,
+                    mistToolCount = emojiRiddleMistCount,
+                    skipToolCount = emojiRiddleSkipCount,
+                    isWrongShake = emojiRiddleWrongShake,
+                    lastEarnedPoints = emojiRiddleLastEarnedPoints,
+                    categorySolvedCount = emojiRiddleCategorySolvedCount,
+                    categoryTotalCount = emojiRiddleCategoryTotalCount,
+                    history = emojiRiddleHistory,
+                    stars = emojiRiddleStars,
+                    showBriefingDialog = emojiRiddleShowBriefing,
+                    pendingAdTool = emojiRiddlePendingAdTool,
+                    onBackClick = {
+                        if (emojiRiddleMode == com.example.game.emojiriddle.EmojiRiddlePlayMode.TIMED_CHALLENGE &&
+                            emojiRiddleStatus == com.example.game.emojiriddle.EmojiRiddleStatus.PLAYING) {
+                            AdManager.recordGameInterrupted(context as? Activity)
+                        }
+                        viewModel.navigateTo(ScreenState.CATEGORY_DETAIL)
+                    },
+                    onLeaderboardClick = {
+                        viewModel.openLeaderboardDialog(
+                            emojiRiddleDuration.leaderboardDifficulty,
+                            com.example.data.model.GameType.EMOJI_RIDDLE
+                        )
+                    },
+                    onOpenBriefingClick = { viewModel.openEmojiRiddleBriefing() },
+                    onCloseBriefingClick = { viewModel.closeEmojiRiddleBriefing() },
+                    onSwitchMode = { mode -> viewModel.switchEmojiRiddlePlayMode(mode) },
+                    onSelectDuration = { dur -> viewModel.selectEmojiRiddleDuration(dur) },
+                    onSelectCategory = { cat -> viewModel.selectEmojiRiddleCategory(cat) },
+                    onSelectQuestionDifficulty = { diff -> viewModel.selectEmojiRiddleQuestionDifficulty(diff) },
+                    onKeycapClick = { idx -> viewModel.onEmojiRiddleKeycapClicked(idx) },
+                    onSlotClick = { idx -> viewModel.onEmojiRiddleSlotClicked(idx) },
+                    onClearSlotsClick = { viewModel.clearEmojiRiddleUnlockedSlots() },
+                    onUseTool = { tool -> viewModel.useEmojiRiddleTool(tool) },
+                    onShareLineClick = { viewModel.shareCurrentEmojiRiddleToLine(context) },
+                    onFinishEndlessClick = { viewModel.finishEmojiRiddleEndlessStage() },
+                    onNextAfterExplanation = { viewModel.proceedEmojiRiddleNextQuestion() },
+                    onWindowPaused = { viewModel.onEmojiRiddleWindowPaused() },
+                    onResumeFromPause = { viewModel.resumeEmojiRiddleFromPause() },
+                    onWatchAdForTool = { viewModel.watchAdForEmojiRiddleTool(context as? Activity) },
+                    onDismissAdToolDialog = { viewModel.dismissEmojiRiddleAdToolDialog() },
+                    onPlayAgainClick = { viewModel.restartEmojiRiddleSession() }
+                )
+            }
         }
         }
         }
@@ -881,6 +995,8 @@ fun MainApp(viewModel: GameViewModel) {
                 currentMonth = viewModel.getCurrentMonth(),
                 isFetchingGlobal = isFetchingGlobalLeaderboard,
                 isUploadingGlobal = isUploadingGlobalScore,
+                isSyncingAllGlobal = isSyncingAllGlobalScores,
+                syncProgressText = globalSyncProgress,
                 isFetchingHotGames = isFetchingHotGames,
                 initialMainTab = leaderboardInitialTab,
                 language = language,
@@ -895,6 +1011,9 @@ fun MainApp(viewModel: GameViewModel) {
                 },
                 onUploadToGlobal = {
                     viewModel.uploadBestScoreToGlobal()
+                },
+                onSyncAllToGlobal = {
+                    viewModel.uploadAllBestScoresToGlobal()
                 },
                 onRefreshGlobal = {
                     viewModel.loadGlobalLeaderboard()

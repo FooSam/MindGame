@@ -92,7 +92,10 @@ import com.example.game.cattrap.CatTrapMode
 import com.example.game.cattrap.CatTrapTool
 import com.example.game.cattrap.HexCellType
 import com.example.game.cattrap.HexCoord
+import com.example.R
 import com.example.ui.components.AppBackground
+import com.example.ui.components.drawPbrTextureBackdrop
+import com.example.ui.components.rememberGameTextureBitmap
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
@@ -489,6 +492,7 @@ private fun CatTrapHexBoard(
 
         val startX = baseStartX + panOffsetX
         val startY = baseStartY + panOffsetY
+        val gardenStoneTexture = rememberGameTextureBitmap(R.drawable.tex_cat_garden_stone)
 
         Canvas(
             modifier = Modifier
@@ -524,6 +528,9 @@ private fun CatTrapHexBoard(
                     }
                 }
         ) {
+            // 0. 離線預製日式庭園青石板與草地 PBR 紋理層
+            drawPbrTextureBackdrop(texture = gardenStoneTexture, alpha = 0.28f)
+
             // 1. 繪製六角網格浮板
             for (r in 0 until gridSize) {
                 for (q in 0 until gridSize) {

@@ -17,6 +17,9 @@ interface ScoreDao {
     @Query("SELECT * FROM score_records WHERE (:categoryKey = '' OR categoryKey = :categoryKey) AND gameTypeKey = :gameTypeKey AND difficultyKey = :difficultyKey ORDER BY score DESC, timestamp ASC, id ASC LIMIT :limit")
     fun getTopScoresByScore(categoryKey: String, gameTypeKey: String, difficultyKey: String, limit: Int = 10): Flow<List<ScoreRecord>>
 
+    @Query("SELECT * FROM score_records")
+    suspend fun getAllScoresOnce(): List<ScoreRecord>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertScore(score: ScoreRecord)
 

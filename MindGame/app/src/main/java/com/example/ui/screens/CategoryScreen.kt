@@ -57,7 +57,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.aspectRatio
+import com.example.ui.components.Fluent3DEmojiIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +95,7 @@ fun CategoryScreen(
     val gamesInCategory = when (category) {
         GameCategory.DEDUCTION -> listOf(GameType.LASER_MAZE, GameType.TURTLE_SOUP)
         GameCategory.BRAIN -> listOf(
+            GameType.EMOJI_RIDDLE,
             GameType.CAT_TRAP,
             GameType.GLASS_PUZZLE_CUBE,
             GameType.SUDOKU,
@@ -244,6 +248,56 @@ fun GameAccordionCard(
         )
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            // 《Emoji 腦洞大猜謎》專屬旗艦 16:9 3D 海報 Banner（比照休閒遊戲頂級封面大圖）
+            if (gameType == GameType.EMOJI_RIDDLE) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clickable { onCardClick() }
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.cover_emoji_riddle),
+                        contentDescription = "Emoji Brain Riddle 3D Cover",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (language != AppLanguage.TRADITIONAL_CHINESE) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF0F172A).copy(alpha = 0.88f)
+                            ) {
+                                Text(
+                                    text = Localization.getString("emojiriddle_chinese_badge", language),
+                                    color = Color(0xFFFFD54F),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF6D28D9).copy(alpha = 0.92f)
+                        ) {
+                            Text(
+                                text = Localization.getString("emojiriddle_banner_tag", language),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // 卡片主要抬頭列 (點擊切換選取/展開)
             Row(
                 modifier = Modifier
@@ -271,6 +325,12 @@ fun GameAccordionCard(
                             painter = painterResource(id = R.drawable.ic_isometric_cube),
                             contentDescription = null,
                             modifier = Modifier.size(30.dp)
+                        )
+                    } else if (gameType == GameType.EMOJI_RIDDLE) {
+                        Fluent3DEmojiIcon(
+                            slug = "1f914",
+                            fallbackEmoji = "🤔",
+                            size = 30.dp
                         )
                     } else {
                         Icon(
@@ -435,6 +495,126 @@ fun GameAccordionCard(
                                                     ),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(item.color.copy(alpha = 0.15f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = "Play",
+                                                tint = item.color,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (gameType == GameType.EMOJI_RIDDLE) {
+                        // 《Emoji 腦洞大猜謎》專屬全寬橫條式 3 列難度面板（比照喵影圍捕完整呈現，搭配真 3D 圖示）
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            levelItems.forEach { item ->
+                                val descText = when (item.difficulty) {
+                                    GameDifficulty.BEGINNER -> Localization.getString("emojiriddle_diff_desc_beginner", language)
+                                    GameDifficulty.INTERMEDIATE -> Localization.getString("emojiriddle_diff_desc_intermediate", language)
+                                    else -> Localization.getString("emojiriddle_diff_desc_advanced", language)
+                                }
+                                val badgeTag = when (item.difficulty) {
+                                    GameDifficulty.BEGINNER -> Localization.getString("emojiriddle_diff_badge_beginner", language)
+                                    GameDifficulty.INTERMEDIATE -> Localization.getString("emojiriddle_diff_badge_intermediate", language)
+                                    else -> Localization.getString("emojiriddle_diff_badge_advanced", language)
+                                }
+                                val (iconSlug, iconEmoji) = when (item.difficulty) {
+                                    GameDifficulty.BEGINNER -> "1f331" to "🌱"
+                                    GameDifficulty.INTERMEDIATE -> "1f9e9" to "🧩"
+                                    else -> "1f525" to "🔥"
+                                }
+
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(
+                                            width = 1.dp,
+                                            color = item.color.copy(alpha = 0.38f),
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable { onDifficultySelect(item.difficulty) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(item.color.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Fluent3DEmojiIcon(
+                                                    slug = iconSlug,
+                                                    fallbackEmoji = iconEmoji,
+                                                    size = 28.dp
+                                                )
+                                            }
+
+                                            Spacer(modifier = Modifier.width(12.dp))
+
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = Localization.getString(item.titleKey, language),
+                                                        style = MaterialTheme.typography.titleSmall.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = item.color.copy(alpha = 0.15f)
+                                                    ) {
+                                                        Text(
+                                                            text = badgeTag,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                color = item.color,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 10.5.sp
+                                                            ),
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(3.dp))
+                                                Text(
+                                                    text = descText,
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 12.sp,
+                                                        lineHeight = 16.sp
+                                                    )
                                                 )
                                             }
                                         }
@@ -690,12 +870,18 @@ private fun getGameIcon(gameType: GameType): ImageVector {
         GameType.NIGHT_MARKET_PINBALL -> Icons.Default.SportsScore
         GameType.BRAIN_IN_TROUBLE -> Icons.AutoMirrored.Filled.CompareArrows
         GameType.LASER_MAZE -> Icons.Default.Lightbulb
+        GameType.EMOJI_RIDDLE -> Icons.Default.Lightbulb
         else -> Icons.Default.Timer
     }
 }
 
 private fun getLevelItemsForGame(gameType: GameType): List<LevelItem> {
     return when (gameType) {
+        GameType.EMOJI_RIDDLE -> listOf(
+            LevelItem(GameDifficulty.BEGINNER, "diff_name_beginner", Color(0xFF10B981)),
+            LevelItem(GameDifficulty.INTERMEDIATE, "diff_name_intermediate", Color(0xFF0EA5E9)),
+            LevelItem(GameDifficulty.ADVANCED, "diff_name_advanced", Color(0xFFF59E0B))
+        )
         GameType.TURTLE_SOUP -> listOf(
             LevelItem(GameDifficulty.BEGINNER, "turtle_soup_diff_easy", Color(0xFF10B981)),
             LevelItem(GameDifficulty.INTERMEDIATE, "turtle_soup_diff_medium", Color(0xFF0EA5E9)),
@@ -802,6 +988,11 @@ private fun getGridLabel(gameType: GameType, difficulty: GameDifficulty): String
             GameDifficulty.ADVANCED -> "41~60關"
             else -> "自由對局"
         }
+        GameType.EMOJI_RIDDLE -> when (difficulty) {
+            GameDifficulty.BEGINNER -> "100分"
+            GameDifficulty.INTERMEDIATE -> "180分"
+            else -> "280分"
+        }
         else -> "${difficulty.gridDim}x${difficulty.gridDim}"
     }
 }
@@ -891,6 +1082,11 @@ private fun getCellDesc(gameType: GameType, difficulty: GameDifficulty): String 
             GameDifficulty.INTERMEDIATE -> "九曲迷冰 (21~40關, 8~11天然水塘)"
             GameDifficulty.ADVANCED -> "絕境圍城 (41~60關, 4~7天然水塘)"
             else -> "自由對局 (無限隨機水塘)"
+        }
+        GameType.EMOJI_RIDDLE -> when (difficulty) {
+            GameDifficulty.BEGINNER -> "直覺生活篇 (美食/生活/地標)"
+            GameDifficulty.INTERMEDIATE -> "妙趣聯想篇 (成語/影視/名人)"
+            else -> "燒腦諧音篇 (諧音梗/雙關/俗諺)"
         }
         else -> "${difficulty.totalCells} 格 (1~${difficulty.totalCells})"
     }

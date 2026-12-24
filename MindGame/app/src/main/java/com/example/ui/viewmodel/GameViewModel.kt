@@ -67,6 +67,19 @@ import com.example.game.cattrap.CatTrapMode
 import com.example.game.cattrap.CatTrapTool
 import com.example.game.cattrap.HexCellType
 import com.example.game.cattrap.HexCoord
+import com.example.game.emojiriddle.AnswerSlot
+import com.example.game.emojiriddle.EmojiRiddleCategory
+import com.example.game.emojiriddle.EmojiRiddleDuration
+import com.example.game.emojiriddle.EmojiRiddleGame
+import com.example.game.emojiriddle.EmojiRiddleItem
+import com.example.game.emojiriddle.EmojiRiddlePlayMode
+import com.example.game.emojiriddle.EmojiRiddleRepository
+import com.example.game.emojiriddle.EmojiRiddleShareHelper
+import com.example.game.emojiriddle.EmojiRiddleStatus
+import com.example.game.emojiriddle.EmojiRiddleTool
+import com.example.game.emojiriddle.KeycapTile
+import com.example.game.emojiriddle.SolvedRiddleHistoryItem
+import com.example.game.emojiriddle.calculateEmojiRiddleStars
 
 enum class ScreenState {
     HOME,
@@ -87,7 +100,8 @@ enum class ScreenState {
     NIGHT_MARKET_PINBALL_GAME,
     BRAIN_IN_TROUBLE_GAME,
     LASER_MAZE_GAME,
-    CAT_TRAP_GAME
+    CAT_TRAP_GAME,
+    EMOJI_RIDDLE_GAME
 }
 
 enum class GameStatus {
@@ -99,44 +113,30 @@ enum class GameStatus {
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs: SharedPreferences = application.getSharedPreferences("mindgame_prefs", Context.MODE_PRIVATE)
+    private val settingsStore: com.example.data.repository.PlayerSettingsStore =
+        com.example.data.repository.PlayerSettingsStore(prefs)
 
     private val repository: ScoreRepository = ScoreRepository(
         AppDatabase.getDatabase(application).scoreDao()
     )
 
     // Global Settings
-    private val _language = MutableStateFlow(
-        prefs.getString("pref_language", null)?.let { code ->
-            AppLanguage.values().firstOrNull { it.code == code }
-        } ?: AppLanguage.TRADITIONAL_CHINESE
-    )
+    private val _language = MutableStateFlow(settingsStore.loadLanguage())
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
-    private val _appTheme = MutableStateFlow(
-        prefs.getString("pref_theme", null)?.let { key ->
-            com.example.ui.theme.AppThemeStyle.values().firstOrNull { it.key == key }
-        } ?: com.example.ui.theme.AppThemeStyle.SNOW_WHITE
-    )
+    private val _appTheme = MutableStateFlow(settingsStore.loadTheme())
     val appTheme: StateFlow<com.example.ui.theme.AppThemeStyle> = _appTheme.asStateFlow()
 
-    private val _playerName = MutableStateFlow(prefs.getString("pref_player_name", "玩家 1") ?: "玩家 1")
+    private val _playerName = MutableStateFlow(settingsStore.loadPlayerName())
     val playerName: StateFlow<String> = _playerName.asStateFlow()
 
-    private val _playerId = MutableStateFlow(
-        prefs.getString("pref_player_uuid", null) ?: run {
-            val newId = UUID.randomUUID().toString()
-            prefs.edit().putString("pref_player_uuid", newId).apply()
-            newId
-        }
-    )
+    private val _playerId = MutableStateFlow(settingsStore.loadOrCreatePlayerId())
     val playerId: StateFlow<String> = _playerId.asStateFlow()
 
-    private val _selectedCountry = MutableStateFlow(
-        prefs.getString("pref_country_code", null)?.let { Country.fromCode(it) } ?: Country.detectDefaultCountry()
-    )
+    private val _selectedCountry = MutableStateFlow(settingsStore.loadCountry())
     val selectedCountry: StateFlow<Country> = _selectedCountry.asStateFlow()
 
-    private val _isFullScreenEnabled = MutableStateFlow(prefs.getBoolean("pref_fullscreen", true))
+    private val _isFullScreenEnabled = MutableStateFlow(settingsStore.loadFullScreen())
     val isFullScreenEnabled: StateFlow<Boolean> = _isFullScreenEnabled.asStateFlow()
 
     // Navigation
@@ -160,6 +160,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // 新遊戲探索與 NEW 角標狀態管理
     val newGameTypes: Set<GameType> = setOf(
+        GameType.EMOJI_RIDDLE,
         GameType.GLASS_PUZZLE_CUBE,
         GameType.STROOP_EFFECT,
         GameType.AVATAR_WHACK
@@ -449,6 +450,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _isUploadingGlobalScore = MutableStateFlow(false)
     val isUploadingGlobalScore: StateFlow<Boolean> = _isUploadingGlobalScore.asStateFlow()
 
+    private val _isSyncingAllGlobalScores = MutableStateFlow(false)
+    val isSyncingAllGlobalScores: StateFlow<Boolean> = _isSyncingAllGlobalScores.asStateFlow()
+
+    private val _globalSyncProgress = MutableStateFlow<String?>(null)
+    val globalSyncProgress: StateFlow<String?> = _globalSyncProgress.asStateFlow()
+
     private val _globalUploadMessage = MutableStateFlow<String?>(null)
     val globalUploadMessage: StateFlow<String?> = _globalUploadMessage.asStateFlow()
 
@@ -514,6 +521,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var whackLoopJob: Job? = null
     private var stroopGameTimerJob: Job? = null
     private var stroopQuestionTimerJob: Job? = null
+    private var emojiRiddleTimerJob: Job? = null
     private var leaderboardJob: Job? = null
 
     init {
@@ -532,29 +540,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLanguage(lang: AppLanguage) {
         _language.value = lang
-        prefs.edit().putString("pref_language", lang.code).apply()
+        settingsStore.saveLanguage(lang)
     }
 
     fun setThemeStyle(style: com.example.ui.theme.AppThemeStyle) {
         _appTheme.value = style
-        prefs.edit().putString("pref_theme", style.key).apply()
+        settingsStore.saveTheme(style)
     }
 
     fun toggleFullScreen(enabled: Boolean) {
         _isFullScreenEnabled.value = enabled
-        prefs.edit().putBoolean("pref_fullscreen", enabled).apply()
+        settingsStore.saveFullScreen(enabled)
     }
 
     fun toggleSfx(enabled: Boolean) {
         _isSfxEnabled.value = enabled
         SoundManager.isSfxEnabled = enabled
-        prefs.edit().putBoolean("pref_sfx", enabled).apply()
+        settingsStore.saveSfxEnabled(enabled)
     }
 
     fun toggleBgm(enabled: Boolean) {
         _isBgmEnabled.value = enabled
         SoundManager.setBgmState(enabled)
-        prefs.edit().putBoolean("pref_bgm", enabled).apply()
+        settingsStore.saveBgmEnabled(enabled)
     }
 
     fun openSettingsDialog() {
@@ -569,7 +577,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = name.trim()
         if (trimmed.isNotEmpty()) {
             _playerName.value = trimmed
-            prefs.edit().putString("pref_player_name", trimmed).apply()
+            settingsStore.savePlayerName(trimmed)
         }
     }
 
@@ -623,6 +631,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (_stroopStatus.value == GameStatus.PLAYING) {
             _stroopStatus.value = GameStatus.IDLE
         }
+        // 9. Emoji 腦洞大猜謎
+        emojiRiddleTimerJob?.cancel()
+        emojiRiddleTimerJob = null
     }
 
     fun startNightMarketPinballGame() {
@@ -651,10 +662,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 _selectedGameType.value = GameType.TURTLE_SOUP
             }
             GameCategory.BRAIN -> {
-                if (_selectedGameType.value != GameType.SUDOKU &&
+                if (_selectedGameType.value != GameType.EMOJI_RIDDLE &&
+                    _selectedGameType.value != GameType.CAT_TRAP &&
+                    _selectedGameType.value != GameType.SUDOKU &&
                     _selectedGameType.value != GameType.CAT_SUDOKU &&
                     _selectedGameType.value != GameType.GLASS_PUZZLE_CUBE) {
-                    _selectedGameType.value = GameType.SUDOKU
+                    _selectedGameType.value = GameType.EMOJI_RIDDLE
                 }
             }
             GameCategory.TEST -> {
@@ -770,7 +783,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isCategoryHasNew(category: GameCategory): Boolean {
         return when (category) {
-            GameCategory.BRAIN -> isGameNew(GameType.GLASS_PUZZLE_CUBE)
+            GameCategory.BRAIN -> isGameNew(GameType.EMOJI_RIDDLE) || isGameNew(GameType.GLASS_PUZZLE_CUBE)
             GameCategory.TEST -> isGameNew(GameType.STROOP_EFFECT) || isGameNew(GameType.AVATAR_WHACK)
             else -> false
         }
@@ -855,6 +868,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 else -> CatTrapMode.RandomMode(pondCount = 10)
             }
             startCatTrapGame(mode)
+        } else if (_selectedGameType.value == GameType.EMOJI_RIDDLE) {
+            startEmojiRiddleGame(initialQuestionDifficulty = difficulty)
         } else {
             setupInitialGrid(difficulty)
             _currentScreen.value = ScreenState.FOCUS_GAME
@@ -1007,6 +1022,69 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure {
                 _globalUploadMessage.value = "network_error"
                 onComplete?.invoke(false, "network_error")
+            }
+        }
+    }
+
+    fun uploadAllBestScoresToGlobal(onComplete: ((Int, Int) -> Unit)? = null) {
+        if (_isSyncingAllGlobalScores.value || _isUploadingGlobalScore.value) return
+        _isSyncingAllGlobalScores.value = true
+        _globalSyncProgress.value = null
+        viewModelScope.launch {
+            try {
+                val allBestRecords = repository.getAllBestScoresPerGameAndDifficulty()
+                if (allBestRecords.isEmpty()) {
+                    _isSyncingAllGlobalScores.value = false
+                    _globalSyncProgress.value = null
+                    _globalUploadMessage.value = "sync_all_no_records"
+                    onComplete?.invoke(0, 0)
+                    return@launch
+                }
+
+                var successCount = 0
+                val totalCount = allBestRecords.size
+                allBestRecords.forEachIndexed { index, best ->
+                    _globalSyncProgress.value = "${index + 1}/$totalCount"
+                    val entry = GlobalScoreEntry(
+                        playerId = _playerId.value,
+                        playerName = _playerName.value,
+                        countryCode = _selectedCountry.value.code,
+                        categoryKey = best.categoryKey,
+                        gameTypeKey = best.gameTypeKey,
+                        difficultyKey = best.difficultyKey,
+                        score = best.score,
+                        timeMillis = best.timeMillis,
+                        wrongCount = best.wrongCount,
+                        timestamp = best.timestamp
+                    )
+                    val result = globalRepository.uploadScore(entry)
+                    if (result.isSuccess) {
+                        successCount++
+                    }
+                }
+
+                _isSyncingAllGlobalScores.value = false
+                _globalSyncProgress.value = null
+
+                when {
+                    successCount == totalCount -> {
+                        _globalUploadMessage.value = "sync_all_success:$successCount"
+                        loadGlobalLeaderboard()
+                    }
+                    successCount > 0 -> {
+                        _globalUploadMessage.value = "sync_all_partial:$successCount/$totalCount"
+                        loadGlobalLeaderboard()
+                    }
+                    else -> {
+                        _globalUploadMessage.value = "network_error"
+                    }
+                }
+                onComplete?.invoke(successCount, totalCount)
+            } catch (_: Exception) {
+                _isSyncingAllGlobalScores.value = false
+                _globalSyncProgress.value = null
+                _globalUploadMessage.value = "network_error"
+                onComplete?.invoke(0, 0)
             }
         }
     }
@@ -1859,8 +1937,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _selectedCategory.value = cat
         }
         val targetDiff = difficulty ?: _selectedDifficulty.value
-        val isFruitMaster = _selectedGameType.value == GameType.FRUIT_MASTER
-        val validDiff = if (isFruitMaster && targetDiff !in listOf(GameDifficulty.BEGINNER, GameDifficulty.INTERMEDIATE, GameDifficulty.ADVANCED)) {
+        val isThreeTab = _selectedGameType.value == GameType.FRUIT_MASTER || _selectedGameType.value == GameType.EMOJI_RIDDLE
+        val validDiff = if (isThreeTab && targetDiff !in listOf(GameDifficulty.BEGINNER, GameDifficulty.INTERMEDIATE, GameDifficulty.ADVANCED)) {
             GameDifficulty.BEGINNER
         } else {
             targetDiff
@@ -1880,8 +1958,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val cat = gameType.category
         _selectedCategory.value = cat
         val targetDiff = _leaderboardDifficulty.value
-        val isFruitMaster = gameType == GameType.FRUIT_MASTER
-        val validDiff = if (isFruitMaster && targetDiff !in listOf(GameDifficulty.BEGINNER, GameDifficulty.INTERMEDIATE, GameDifficulty.ADVANCED)) {
+        val isThreeTab = gameType == GameType.FRUIT_MASTER || gameType == GameType.EMOJI_RIDDLE
+        val validDiff = if (isThreeTab && targetDiff !in listOf(GameDifficulty.BEGINNER, GameDifficulty.INTERMEDIATE, GameDifficulty.ADVANCED)) {
             GameDifficulty.BEGINNER
         } else {
             targetDiff
@@ -2830,5 +2908,421 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             syncCatTrapStateFromGame(game)
             SoundManager.playSuccess()
         }
+    }
+
+    // ==========================================
+    // Emoji Riddle (《Emoji 腦洞大猜謎》) 狀態管理 (方案 G-A + R1)
+    // ==========================================
+
+    private var emojiRiddleEngine: EmojiRiddleGame? = null
+
+    private val _emojiRiddleStatus = MutableStateFlow(EmojiRiddleStatus.IDLE)
+    val emojiRiddleStatus: StateFlow<EmojiRiddleStatus> = _emojiRiddleStatus.asStateFlow()
+
+    private val _emojiRiddleMode = MutableStateFlow(EmojiRiddlePlayMode.ENDLESS_STAGE)
+    val emojiRiddleMode: StateFlow<EmojiRiddlePlayMode> = _emojiRiddleMode.asStateFlow()
+
+    private val _emojiRiddleDuration = MutableStateFlow(EmojiRiddleDuration.THREE_MIN)
+    val emojiRiddleDuration: StateFlow<EmojiRiddleDuration> = _emojiRiddleDuration.asStateFlow()
+
+    private val _emojiRiddleCategory = MutableStateFlow(EmojiRiddleCategory.ALL)
+    val emojiRiddleCategory: StateFlow<EmojiRiddleCategory> = _emojiRiddleCategory.asStateFlow()
+
+    private val _emojiRiddleQuestionDifficulty = MutableStateFlow<GameDifficulty?>(GameDifficulty.BEGINNER)
+    val emojiRiddleQuestionDifficulty: StateFlow<GameDifficulty?> = _emojiRiddleQuestionDifficulty.asStateFlow()
+
+    private val _emojiRiddleCurrent = MutableStateFlow<EmojiRiddleItem?>(null)
+    val emojiRiddleCurrent: StateFlow<EmojiRiddleItem?> = _emojiRiddleCurrent.asStateFlow()
+
+    private val _emojiRiddleSlots = MutableStateFlow<List<AnswerSlot>>(emptyList())
+    val emojiRiddleSlots: StateFlow<List<AnswerSlot>> = _emojiRiddleSlots.asStateFlow()
+
+    private val _emojiRiddleKeycaps = MutableStateFlow<List<KeycapTile>>(emptyList())
+    val emojiRiddleKeycaps: StateFlow<List<KeycapTile>> = _emojiRiddleKeycaps.asStateFlow()
+
+    private val _emojiRiddleScore = MutableStateFlow(0)
+    val emojiRiddleScore: StateFlow<Int> = _emojiRiddleScore.asStateFlow()
+
+    private val _emojiRiddleCombo = MutableStateFlow(0)
+    val emojiRiddleCombo: StateFlow<Int> = _emojiRiddleCombo.asStateFlow()
+
+    private val _emojiRiddleMaxCombo = MutableStateFlow(0)
+    val emojiRiddleMaxCombo: StateFlow<Int> = _emojiRiddleMaxCombo.asStateFlow()
+
+    private val _emojiRiddleSolvedInRound = MutableStateFlow(0)
+    val emojiRiddleSolvedInRound: StateFlow<Int> = _emojiRiddleSolvedInRound.asStateFlow()
+
+    private val _emojiRiddleRemainingMs = MutableStateFlow(EmojiRiddleDuration.THREE_MIN.durationMillis)
+    val emojiRiddleRemainingMs: StateFlow<Long> = _emojiRiddleRemainingMs.asStateFlow()
+
+    private val _emojiRiddleRevealCount = MutableStateFlow(EmojiRiddleGame.INITIAL_FREE_REVEAL_COUNT)
+    val emojiRiddleRevealCount: StateFlow<Int> = _emojiRiddleRevealCount.asStateFlow()
+
+    private val _emojiRiddleMistCount = MutableStateFlow(EmojiRiddleGame.INITIAL_FREE_MIST_COUNT)
+    val emojiRiddleMistCount: StateFlow<Int> = _emojiRiddleMistCount.asStateFlow()
+
+    private val _emojiRiddleSkipCount = MutableStateFlow(EmojiRiddleGame.INITIAL_FREE_SKIP_COUNT)
+    val emojiRiddleSkipCount: StateFlow<Int> = _emojiRiddleSkipCount.asStateFlow()
+
+    private val _emojiRiddleWrongShake = MutableStateFlow(false)
+    val emojiRiddleWrongShake: StateFlow<Boolean> = _emojiRiddleWrongShake.asStateFlow()
+
+    private val _emojiRiddleLastEarnedPoints = MutableStateFlow(0)
+    val emojiRiddleLastEarnedPoints: StateFlow<Int> = _emojiRiddleLastEarnedPoints.asStateFlow()
+
+    private val _emojiRiddleCategorySolvedCount = MutableStateFlow(0)
+    val emojiRiddleCategorySolvedCount: StateFlow<Int> = _emojiRiddleCategorySolvedCount.asStateFlow()
+
+    private val _emojiRiddleCategoryTotalCount = MutableStateFlow(0)
+    val emojiRiddleCategoryTotalCount: StateFlow<Int> = _emojiRiddleCategoryTotalCount.asStateFlow()
+
+    private val _emojiRiddleHistory = MutableStateFlow<List<SolvedRiddleHistoryItem>>(emptyList())
+    val emojiRiddleHistory: StateFlow<List<SolvedRiddleHistoryItem>> = _emojiRiddleHistory.asStateFlow()
+
+    private val _emojiRiddleStars = MutableStateFlow(1)
+    val emojiRiddleStars: StateFlow<Int> = _emojiRiddleStars.asStateFlow()
+
+    private val _emojiRiddleShowBriefing = MutableStateFlow(false)
+    val emojiRiddleShowBriefing: StateFlow<Boolean> = _emojiRiddleShowBriefing.asStateFlow()
+
+    private val _emojiRiddlePendingAdTool = MutableStateFlow<EmojiRiddleTool?>(null)
+    val emojiRiddlePendingAdTool: StateFlow<EmojiRiddleTool?> = _emojiRiddlePendingAdTool.asStateFlow()
+
+    private fun getOrCreateEmojiRiddleEngine(): EmojiRiddleGame {
+        emojiRiddleEngine?.let { return it }
+        val riddles = EmojiRiddleRepository.loadFromContext(getApplication())
+        val savedIds = settingsStore.loadEmojiRiddleSolvedIds()
+        return EmojiRiddleGame(allRiddles = riddles, initialSolvedIds = savedIds).also {
+            emojiRiddleEngine = it
+        }
+    }
+
+    fun startEmojiRiddleGame(
+        initialQuestionDifficulty: GameDifficulty? = _selectedDifficulty.value,
+        mode: EmojiRiddlePlayMode = _emojiRiddleMode.value,
+        duration: EmojiRiddleDuration = _emojiRiddleDuration.value,
+        category: EmojiRiddleCategory = _emojiRiddleCategory.value
+    ) {
+        markGameAsViewed(GameType.EMOJI_RIDDLE)
+        SoundManager.onGameSwitched()
+        _selectedCategory.value = GameCategory.BRAIN
+        _selectedGameType.value = GameType.EMOJI_RIDDLE
+        val engine = getOrCreateEmojiRiddleEngine()
+        engine.startSession(
+            mode = mode,
+            selectedDuration = duration,
+            category = category,
+            difficultyFilter = initialQuestionDifficulty
+        )
+        syncEmojiRiddleState(engine)
+
+        val lbDiff = duration.leaderboardDifficulty
+        _leaderboardDifficulty.value = lbDiff
+        loadLeaderboard(GameCategory.BRAIN.key, GameType.EMOJI_RIDDLE.key, lbDiff.key)
+        _currentScreen.value = ScreenState.EMOJI_RIDDLE_GAME
+        restartEmojiRiddleTimerIfNeeded()
+    }
+
+    private fun restartEmojiRiddleTimerIfNeeded() {
+        emojiRiddleTimerJob?.cancel()
+        val engine = emojiRiddleEngine ?: return
+        if (engine.playMode != EmojiRiddlePlayMode.TIMED_CHALLENGE) {
+            _emojiRiddleRemainingMs.value = engine.duration.durationMillis
+            return
+        }
+        _emojiRiddleRemainingMs.value = engine.duration.durationMillis
+        emojiRiddleTimerJob = viewModelScope.launch {
+            var lastTick = System.nanoTime()
+            while (isActive) {
+                delay(80)
+                val now = System.nanoTime()
+                val deltaMs = (now - lastTick) / 1_000_000L
+                lastTick = now
+
+                val currentStatus = _emojiRiddleStatus.value
+                if (currentStatus == EmojiRiddleStatus.PLAYING && !_emojiRiddleShowBriefing.value) {
+                    val nextRem = (_emojiRiddleRemainingMs.value - deltaMs).coerceAtLeast(0L)
+                    _emojiRiddleRemainingMs.value = nextRem
+                    if (nextRem <= 0L) {
+                        completeEmojiRiddleSession(saveToLeaderboard = true)
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncEmojiRiddleState(engine: EmojiRiddleGame) {
+        _emojiRiddleStatus.value = engine.status
+        _emojiRiddleMode.value = engine.playMode
+        _emojiRiddleDuration.value = engine.duration
+        _emojiRiddleCategory.value = engine.selectedCategory
+        _emojiRiddleQuestionDifficulty.value = engine.questionDifficultyFilter
+        _emojiRiddleCurrent.value = engine.currentRiddle
+        _emojiRiddleSlots.value = engine.answerSlots
+        _emojiRiddleKeycaps.value = engine.keycaps
+        _emojiRiddleScore.value = engine.score
+        _emojiRiddleCombo.value = engine.combo
+        _emojiRiddleMaxCombo.value = engine.maxCombo
+        _emojiRiddleSolvedInRound.value = engine.solvedCountInRound
+        _emojiRiddleRevealCount.value = engine.revealToolCount
+        _emojiRiddleMistCount.value = engine.mistToolCount
+        _emojiRiddleSkipCount.value = engine.skipToolCount
+        _emojiRiddleWrongShake.value = engine.isWrongAnswerTriggered
+        _emojiRiddleLastEarnedPoints.value = engine.lastEarnedPoints
+        _emojiRiddleCategorySolvedCount.value = engine.getCategorySolvedCount(engine.selectedCategory)
+        _emojiRiddleCategoryTotalCount.value = engine.getCategoryTotalCount(engine.selectedCategory)
+        _emojiRiddleHistory.value = engine.roundHistory.toList()
+        _emojiRiddleStars.value = calculateEmojiRiddleStars(
+            mode = engine.playMode,
+            duration = engine.duration,
+            score = engine.score,
+            solvedCount = engine.solvedCountInRound
+        )
+    }
+
+    fun switchEmojiRiddlePlayMode(newMode: EmojiRiddlePlayMode) {
+        if (_emojiRiddleMode.value == newMode && _emojiRiddleStatus.value != EmojiRiddleStatus.COMPLETED) return
+        SoundManager.playToggle()
+        val engine = getOrCreateEmojiRiddleEngine()
+        engine.startSession(
+            mode = newMode,
+            selectedDuration = _emojiRiddleDuration.value,
+            category = _emojiRiddleCategory.value,
+            difficultyFilter = _emojiRiddleQuestionDifficulty.value
+        )
+        syncEmojiRiddleState(engine)
+        restartEmojiRiddleTimerIfNeeded()
+    }
+
+    fun selectEmojiRiddleDuration(newDuration: EmojiRiddleDuration) {
+        SoundManager.playClick()
+        val engine = getOrCreateEmojiRiddleEngine()
+        engine.startSession(
+            mode = EmojiRiddlePlayMode.TIMED_CHALLENGE,
+            selectedDuration = newDuration,
+            category = _emojiRiddleCategory.value,
+            difficultyFilter = _emojiRiddleQuestionDifficulty.value
+        )
+        val lbDiff = newDuration.leaderboardDifficulty
+        _selectedDifficulty.value = lbDiff
+        _leaderboardDifficulty.value = lbDiff
+        loadLeaderboard(GameCategory.BRAIN.key, GameType.EMOJI_RIDDLE.key, lbDiff.key)
+        syncEmojiRiddleState(engine)
+        restartEmojiRiddleTimerIfNeeded()
+    }
+
+    fun selectEmojiRiddleCategory(newCategory: EmojiRiddleCategory) {
+        if (_emojiRiddleCategory.value == newCategory) return
+        SoundManager.playClick()
+        val engine = getOrCreateEmojiRiddleEngine()
+        if (engine.playMode == EmojiRiddlePlayMode.ENDLESS_STAGE) {
+            engine.changeCategoryInEndless(newCategory)
+            syncEmojiRiddleState(engine)
+        } else {
+            engine.startSession(
+                mode = engine.playMode,
+                selectedDuration = engine.duration,
+                category = newCategory,
+                difficultyFilter = engine.questionDifficultyFilter
+            )
+            syncEmojiRiddleState(engine)
+            restartEmojiRiddleTimerIfNeeded()
+        }
+    }
+
+    fun selectEmojiRiddleQuestionDifficulty(newDiff: GameDifficulty?) {
+        if (_emojiRiddleQuestionDifficulty.value == newDiff) return
+        SoundManager.playClick()
+        val engine = getOrCreateEmojiRiddleEngine()
+        engine.changeDifficultyFilter(newDiff)
+        syncEmojiRiddleState(engine)
+    }
+
+    fun onEmojiRiddleKeycapClicked(keycapIndex: Int) {
+        val engine = emojiRiddleEngine ?: return
+        val (placed, justSolved) = engine.onKeycapTapped(keycapIndex)
+        if (!placed) return
+
+        syncEmojiRiddleState(engine)
+        when {
+            justSolved -> {
+                SoundManager.playComboChime(engine.combo.coerceAtLeast(1))
+                settingsStore.saveEmojiRiddleSolvedIds(engine.solvedRiddleIds)
+            }
+            engine.isWrongAnswerTriggered -> {
+                SoundManager.playError()
+            }
+            else -> {
+                SoundManager.playJadeKeycapTap()
+            }
+        }
+    }
+
+    fun onEmojiRiddleSlotClicked(slotIndex: Int) {
+        val engine = emojiRiddleEngine ?: return
+        if (engine.onAnswerSlotTapped(slotIndex)) {
+            SoundManager.playTapBack()
+            syncEmojiRiddleState(engine)
+        }
+    }
+
+    fun clearEmojiRiddleUnlockedSlots() {
+        val engine = emojiRiddleEngine ?: return
+        if (engine.clearUnlockedSlots()) {
+            SoundManager.playTapBack()
+            syncEmojiRiddleState(engine)
+        }
+    }
+
+    fun proceedEmojiRiddleNextQuestion() {
+        val engine = emojiRiddleEngine ?: return
+        SoundManager.playTapConfirm()
+        engine.proceedAfterExplanation()
+        syncEmojiRiddleState(engine)
+    }
+
+    fun useEmojiRiddleTool(tool: EmojiRiddleTool) {
+        val engine = emojiRiddleEngine ?: return
+        if (engine.status != EmojiRiddleStatus.PLAYING) return
+        val count = when (tool) {
+            EmojiRiddleTool.REVEAL_CHAR -> engine.revealToolCount
+            EmojiRiddleTool.CLEAR_MIST -> engine.mistToolCount
+            EmojiRiddleTool.SKIP_RIDDLE -> engine.skipToolCount
+        }
+        if (count <= 0) {
+            SoundManager.playModalOpen()
+            _emojiRiddlePendingAdTool.value = tool
+            return
+        }
+
+        when (tool) {
+            EmojiRiddleTool.REVEAL_CHAR -> {
+                val (used, justSolved) = engine.useRevealCharTool()
+                if (used) {
+                    if (justSolved) {
+                        SoundManager.playComboChime(engine.combo.coerceAtLeast(1))
+                        settingsStore.saveEmojiRiddleSolvedIds(engine.solvedRiddleIds)
+                    } else {
+                        SoundManager.playRiddleHintChime()
+                    }
+                    syncEmojiRiddleState(engine)
+                }
+            }
+            EmojiRiddleTool.CLEAR_MIST -> {
+                if (engine.useClearMistTool()) {
+                    SoundManager.playMistEliminatePop()
+                    syncEmojiRiddleState(engine)
+                }
+            }
+            EmojiRiddleTool.SKIP_RIDDLE -> {
+                if (engine.useSkipTool()) {
+                    SoundManager.playSwitchSnap()
+                    syncEmojiRiddleState(engine)
+                }
+            }
+        }
+    }
+
+    fun dismissEmojiRiddleAdToolDialog() {
+        _emojiRiddlePendingAdTool.value = null
+    }
+
+    fun watchAdForEmojiRiddleTool(activity: Activity?) {
+        val tool = _emojiRiddlePendingAdTool.value ?: return
+        _emojiRiddlePendingAdTool.value = null
+        if (activity == null) return
+        AdManager.showRewardedAd(activity) {
+            val engine = emojiRiddleEngine ?: return@showRewardedAd
+            engine.addToolCountFromAd(tool, EmojiRiddleGame.AD_REWARD_TOOL_BONUS)
+            syncEmojiRiddleState(engine)
+            SoundManager.playSuccess()
+        }
+    }
+
+    fun onEmojiRiddleWindowPaused() {
+        val engine = emojiRiddleEngine ?: return
+        if (engine.pauseForWindowSwitch()) {
+            syncEmojiRiddleState(engine)
+        }
+    }
+
+    fun resumeEmojiRiddleFromPause() {
+        val engine = emojiRiddleEngine ?: return
+        SoundManager.playTapConfirm()
+        engine.resumeFromWindowPause()
+        syncEmojiRiddleState(engine)
+    }
+
+    fun shareCurrentEmojiRiddleToLine(context: Context) {
+        val engine = emojiRiddleEngine ?: return
+        if (engine.playMode != EmojiRiddlePlayMode.ENDLESS_STAGE) return
+        val riddle = engine.currentRiddle ?: return
+        SoundManager.playTapConfirm()
+        EmojiRiddleShareHelper.shareCurrentRiddleToFriends(
+            context = context,
+            riddle = riddle,
+            slots = engine.answerSlots,
+            keycaps = engine.keycaps,
+            language = _language.value
+        )
+    }
+
+    fun finishEmojiRiddleEndlessStage() {
+        completeEmojiRiddleSession(saveToLeaderboard = false)
+    }
+
+    private fun completeEmojiRiddleSession(saveToLeaderboard: Boolean) {
+        emojiRiddleTimerJob?.cancel()
+        val engine = emojiRiddleEngine ?: return
+        engine.finishSession()
+        syncEmojiRiddleState(engine)
+        SoundManager.playWin()
+
+        if (saveToLeaderboard && engine.playMode == EmojiRiddlePlayMode.TIMED_CHALLENGE && engine.score > 0) {
+            val lbDiff = engine.duration.leaderboardDifficulty
+            _selectedDifficulty.value = lbDiff
+            _leaderboardDifficulty.value = lbDiff
+            val finalScore = engine.score
+            val durationMs = engine.duration.durationMillis
+            val wrongs = engine.wrongAttemptsInRound
+            viewModelScope.launch {
+                val record = ScoreRecord(
+                    playerName = _playerName.value,
+                    categoryKey = GameCategory.BRAIN.key,
+                    gameTypeKey = GameType.EMOJI_RIDDLE.key,
+                    difficultyKey = lbDiff.key,
+                    timeMillis = durationMs,
+                    score = finalScore,
+                    wrongCount = wrongs,
+                    timestamp = System.currentTimeMillis()
+                )
+                repository.insertScore(record)
+                loadLeaderboard(GameCategory.BRAIN.key, GameType.EMOJI_RIDDLE.key, lbDiff.key)
+            }
+        }
+    }
+
+    fun restartEmojiRiddleSession() {
+        val engine = getOrCreateEmojiRiddleEngine()
+        SoundManager.playTapConfirm()
+        engine.startSession(
+            mode = _emojiRiddleMode.value,
+            selectedDuration = _emojiRiddleDuration.value,
+            category = _emojiRiddleCategory.value,
+            difficultyFilter = _emojiRiddleQuestionDifficulty.value
+        )
+        syncEmojiRiddleState(engine)
+        restartEmojiRiddleTimerIfNeeded()
+    }
+
+    fun openEmojiRiddleBriefing() {
+        SoundManager.playModalOpen()
+        _emojiRiddleShowBriefing.value = true
+    }
+
+    fun closeEmojiRiddleBriefing() {
+        SoundManager.playModalClose()
+        _emojiRiddleShowBriefing.value = false
     }
 }

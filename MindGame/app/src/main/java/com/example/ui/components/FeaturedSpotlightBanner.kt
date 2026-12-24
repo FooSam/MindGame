@@ -98,7 +98,7 @@ fun FeaturedSpotlightBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // 左側特色光學稜鏡圖示 (附微呼吸縮放動畫)
+            // 左側特色 3D 立體繪文字圖示 (附微呼吸縮放動畫)
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -107,18 +107,17 @@ fun FeaturedSpotlightBanner(
                     .background(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFF00E5FF),
-                                Color(0xFF0284C7)
+                                Color(0xFF6366F1),
+                                Color(0xFF312E81)
                             )
                         )
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Pets,
-                    contentDescription = "New Game Icon",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                Fluent3DEmojiIcon(
+                    slug = "1f914",
+                    fallbackEmoji = "🤔",
+                    size = 28.dp
                 )
             }
 
@@ -130,7 +129,7 @@ fun FeaturedSpotlightBanner(
                     .weight(1f)
                     .padding(end = 8.dp)
             ) {
-                val bannerMainText = Localization.getString("spotlight_banner_cat_trap", language)
+                val bannerMainText = Localization.getString("spotlight_banner_emoji_riddle", language)
                 val fullMarqueeText = if (!marqueeExtraText.isNullOrBlank()) {
                     "$bannerMainText   ★   $marqueeExtraText"
                 } else {

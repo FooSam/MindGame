@@ -78,14 +78,20 @@ class SettingsAndViewModelTest {
 
         val viewModel = GameViewModel(app)
 
-        // 初始狀態：六面合體為新遊戲，大腦分類應有新遊戲標籤
+        // 初始狀態：Emoji 腦洞大猜謎與六面合體為新遊戲，大腦分類應有新遊戲標籤
+        assertTrue("Emoji 腦洞大猜謎預設為未探索新遊戲", viewModel.isGameNew(com.example.data.model.GameType.EMOJI_RIDDLE))
         assertTrue("六面合體魔方預設為未探索新遊戲", viewModel.isGameNew(com.example.data.model.GameType.GLASS_PUZZLE_CUBE))
         assertTrue("智力分類應顯示有新遊戲", viewModel.isCategoryHasNew(com.example.data.model.GameCategory.BRAIN))
 
-        // 標記六面合體已查看
+        // 標記六面合體已查看，此時還有 Emoji 腦洞大猜謎未看，智力分類仍應顯示 NEW
         viewModel.markGameAsViewed(com.example.data.model.GameType.GLASS_PUZZLE_CUBE)
         assertFalse("標記已看過後 isGameNew 應為 false", viewModel.isGameNew(com.example.data.model.GameType.GLASS_PUZZLE_CUBE))
-        assertFalse("智力分類在唯一新遊戲看過後應無新遊戲提示", viewModel.isCategoryHasNew(com.example.data.model.GameCategory.BRAIN))
+        assertTrue("尚有 Emoji 腦洞大猜謎未查看時，智力分類仍應顯示 NEW", viewModel.isCategoryHasNew(com.example.data.model.GameCategory.BRAIN))
+
+        // 再標記 Emoji 腦洞大猜謎與喵影圍捕已查看
+        viewModel.markGameAsViewed(com.example.data.model.GameType.EMOJI_RIDDLE)
+        assertFalse("標記已看過後 Emoji 腦洞大猜謎 isGameNew 應為 false", viewModel.isGameNew(com.example.data.model.GameType.EMOJI_RIDDLE))
+        assertFalse("智力分類在所有新遊戲看過後應無新遊戲提示", viewModel.isCategoryHasNew(com.example.data.model.GameCategory.BRAIN))
 
         // 驗證重啟持久化
         val viewModel2 = GameViewModel(app)
@@ -249,5 +255,45 @@ class SettingsAndViewModelTest {
         assertEquals(com.example.data.model.GameCategory.BRAIN, viewModel.selectedCategory.value)
         assertEquals(com.example.data.model.GameType.CAT_TRAP, viewModel.selectedGameType.value)
         assertEquals(com.example.data.model.GameType.CAT_TRAP, viewModel.expandedGameType.value)
+    }
+
+    @Test
+    fun testEmojiRiddleNavigationDualModesAndR1Leaderboard() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = GameViewModel(app)
+
+        // 1. 首頁焦點跑馬燈一鍵直通《Emoji 腦洞大猜謎》
+        viewModel.openFeaturedGameDirectly(com.example.data.model.GameType.EMOJI_RIDDLE)
+        assertEquals(com.example.ui.viewmodel.ScreenState.CATEGORY_DETAIL, viewModel.currentScreen.value)
+        assertEquals(com.example.data.model.GameCategory.BRAIN, viewModel.selectedCategory.value)
+        assertEquals(com.example.data.model.GameType.EMOJI_RIDDLE, viewModel.selectedGameType.value)
+        assertEquals(com.example.data.model.GameType.EMOJI_RIDDLE, viewModel.expandedGameType.value)
+
+        // 2. 點擊 3 大橫條難度進入遊戲畫面
+        for (diff in listOf(
+            com.example.data.model.GameDifficulty.BEGINNER,
+            com.example.data.model.GameDifficulty.INTERMEDIATE,
+            com.example.data.model.GameDifficulty.ADVANCED
+        )) {
+            viewModel.selectDifficultyAndStart(diff)
+            assertEquals(com.example.ui.viewmodel.ScreenState.EMOJI_RIDDLE_GAME, viewModel.currentScreen.value)
+            assertEquals(diff, viewModel.emojiRiddleQuestionDifficulty.value)
+        }
+
+        // 3. 測試切換至限時衝榜模式（3分鐘 / 5分鐘 / 10分鐘）與視窗切換防偷看暫停保護
+        viewModel.switchEmojiRiddlePlayMode(com.example.game.emojiriddle.EmojiRiddlePlayMode.TIMED_CHALLENGE)
+        assertEquals(com.example.game.emojiriddle.EmojiRiddlePlayMode.TIMED_CHALLENGE, viewModel.emojiRiddleMode.value)
+        viewModel.selectEmojiRiddleDuration(com.example.game.emojiriddle.EmojiRiddleDuration.FIVE_MIN)
+        assertEquals(com.example.data.model.GameDifficulty.INTERMEDIATE, viewModel.leaderboardDifficulty.value)
+
+        viewModel.onEmojiRiddleWindowPaused()
+        assertEquals(com.example.game.emojiriddle.EmojiRiddleStatus.PAUSED_WINDOW, viewModel.emojiRiddleStatus.value)
+        viewModel.resumeEmojiRiddleFromPause()
+        assertEquals(com.example.game.emojiriddle.EmojiRiddleStatus.PLAYING, viewModel.emojiRiddleStatus.value)
+
+        // 4. R1 排行榜 3 分頁保護（即便先前選過 EPIC 難度，切到 EMOJI_RIDDLE 亦自動收斂至 BEGINNER=3分鐘榜）
+        viewModel.setLeaderboardDifficultyFilter(com.example.data.model.GameDifficulty.EPIC)
+        viewModel.setLeaderboardGame(com.example.data.model.GameType.EMOJI_RIDDLE)
+        assertEquals(com.example.data.model.GameDifficulty.BEGINNER, viewModel.leaderboardDifficulty.value)
     }
 }

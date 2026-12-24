@@ -11,7 +11,7 @@ class SoundManagerLogicTest {
     @Test
     fun testBgmTracksCount() {
         assertTrue("Should have at least 10 BGM tracks for variety", SoundManager.bgmTracks.size >= 10)
-        assertEquals(11, SoundManager.bgmTracks.size)
+        assertEquals(12, SoundManager.bgmTracks.size)
     }
 
     @Test
@@ -66,6 +66,9 @@ class SoundManagerLogicTest {
 
         // 環境組
         SoundManager.playClayDrop()
+        SoundManager.playJadeKeycapTap()
+        SoundManager.playRiddleHintChime()
+        SoundManager.playMistEliminatePop()
         SoundManager.playWoodblockChop()
         SoundManager.playMirrorRotateSnap()
         SoundManager.playRotate()
@@ -105,5 +108,17 @@ class SoundManagerLogicTest {
 
         // 恢復預設
         SoundManager.isSfxEnabled = true
+    }
+
+    @Test
+    fun testThemedBgmPoolsCoverAllGames() {
+        for (gameType in com.example.data.model.GameType.values()) {
+            val pool = SoundManager.getBgmPoolForGame(gameType)
+            assertTrue("BGM pool for $gameType must not be empty", pool.isNotEmpty())
+            assertTrue("All pooled tracks for $gameType must exist in bgmTracks", pool.all { it in SoundManager.bgmTracks })
+            SoundManager.playBgmForGame(gameType)
+        }
+        SoundManager.playBgmForGame(null)
+        SoundManager.stopBgm()
     }
 }
