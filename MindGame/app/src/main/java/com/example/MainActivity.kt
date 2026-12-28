@@ -904,12 +904,18 @@ fun MainApp(viewModel: GameViewModel) {
                     showBriefingDialog = emojiRiddleShowBriefing,
                     pendingAdTool = emojiRiddlePendingAdTool,
                     onBackClick = {
-                        if (emojiRiddleMode == com.example.game.emojiriddle.EmojiRiddlePlayMode.TIMED_CHALLENGE &&
-                            emojiRiddleStatus == com.example.game.emojiriddle.EmojiRiddleStatus.PLAYING) {
-                            AdManager.recordGameInterrupted(context as? Activity)
+                        if (emojiRiddleStatus == com.example.game.emojiriddle.EmojiRiddleStatus.LOBBY ||
+                            emojiRiddleStatus == com.example.game.emojiriddle.EmojiRiddleStatus.IDLE) {
+                            viewModel.navigateTo(ScreenState.CATEGORY_DETAIL)
+                        } else {
+                            if (emojiRiddleMode == com.example.game.emojiriddle.EmojiRiddlePlayMode.TIMED_CHALLENGE &&
+                                emojiRiddleStatus == com.example.game.emojiriddle.EmojiRiddleStatus.PLAYING) {
+                                AdManager.recordGameInterrupted(context as? Activity)
+                            }
+                            viewModel.returnToEmojiRiddleLobby()
                         }
-                        viewModel.navigateTo(ScreenState.CATEGORY_DETAIL)
                     },
+                    onStartGameClick = { viewModel.launchEmojiRiddleFromLobby() },
                     onLeaderboardClick = {
                         viewModel.openLeaderboardDialog(
                             emojiRiddleDuration.leaderboardDifficulty,

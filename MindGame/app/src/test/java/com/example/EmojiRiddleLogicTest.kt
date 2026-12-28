@@ -47,11 +47,13 @@ class EmojiRiddleLogicTest {
 
         val seenIds = HashSet<Int>(riddles.size)
         val seenAnswers = HashSet<String>(riddles.size)
+        val seenEmojiSeqs = HashSet<String>(riddles.size)
         val lengthBuckets = HashSet<Int>()
 
         for (r in riddles) {
             assertTrue("題目 ID 不可重複：${r.id}", seenIds.add(r.id))
             assertTrue("題目答案不可重複：${r.answer}", seenAnswers.add(r.answer))
+            assertTrue("Emoji 組合不可重複：${r.emojis.joinToString(" ")} (${r.answer})", seenEmojiSeqs.add(r.emojis.joinToString(" ")))
             assertTrue("答案字數必須介於 2..8 字：${r.answer}", r.answer.length in 2..8)
             assertTrue("答案必須為純繁體漢字：${r.answer}", r.answer.all { it in '\u4e00'..'\u9fff' })
             assertTrue("每題至少 2 個 Emoji：${r.answer}", r.emojis.size >= 2)
@@ -84,6 +86,12 @@ class EmojiRiddleLogicTest {
             val f = File(emoji3dDir, "$uiSlug.webp")
             assertTrue("UI 專用 3D 圖素缺漏：emoji3d/$uiSlug.webp", f.exists() && f.length() > 50L)
         }
+
+        // 驗證「直升機」已改為諧音拆字 📏 ⬆️ 🐔，不再出現本體直出 🚁
+        val heli = riddles.firstOrNull { it.answer == "直升機" }
+        assertNotNull("題庫應包含直升機題目", heli)
+        assertFalse("直升機不可直接放直升機本體圖 1f681", "1f681" in heli!!.emojiSlugs)
+        assertEquals(listOf("1f4cf", "2b06", "1f414"), heli.emojiSlugs)
     }
 
     @Test
@@ -100,12 +108,8 @@ class EmojiRiddleLogicTest {
             val q = game.currentRiddle
             assertNotNull(q)
             q!!
-            val expectedCount = when {
-                q.answer.length <= 4 -> 12
-                q.answer.length <= 6 -> 15
-                else -> 18
-            }
-            assertEquals(expectedCount, game.keycaps.size)
+            val expectedCount = if (q.answer.length <= 5) 18 else 24
+            assertEquals("選字盤應至少 3 個 Row (18 格) 或 4 個 Row (24 格)", expectedCount, game.keycaps.size)
             assertEquals(q.answer.length, game.answerSlots.size)
 
             val availableCounts = game.keycaps.groupingBy { it.char }.eachCount()
@@ -265,5 +269,31 @@ class EmojiRiddleLogicTest {
         assertTrue("2字題目用第2次靈光一字填滿時應自動判定過關", autoSolvedSecond)
         assertEquals(EmojiRiddleStatus.SHOWING_EXPLANATION, game.status)
         assertFalse("已過關展示妙解時不可誤耗換一題道具", game.useSkipTool())
+    }
+
+    @Test
+    fun testLobbyPreGameFlowDoesNotAutoStart() {
+        val sampleRiddles = listOf(
+            EmojiRiddleItem(1, EmojiRiddleCategory.OBJECT, GameDifficulty.BEGINNER, listOf("📏", "⬆️", "🐔"), listOf("1f4cf", "2b06", "1f414"), "直升機", "諧音拆字", "直＋升＋雞＝直升機")
+        )
+        val game = EmojiRiddleGame(allRiddles = sampleRiddles, random = Random(9))
+        game.enterLobby(
+            mode = EmojiRiddlePlayMode.TIMED_CHALLENGE,
+            selectedDuration = EmojiRiddleDuration.FIVE_MIN,
+            category = EmojiRiddleCategory.OBJECT,
+            difficultyFilter = GameDifficulty.BEGINNER
+        )
+        assertEquals("進入遊戲應停留在準備大廳 LOBBY，不應直接偷跑開局", EmojiRiddleStatus.LOBBY, game.status)
+        assertEquals(null, game.currentRiddle)
+
+        game.updateLobbyConfig(mode = EmojiRiddlePlayMode.ENDLESS_STAGE, category = EmojiRiddleCategory.ALL)
+        assertEquals(EmojiRiddleStatus.LOBBY, game.status)
+        assertEquals(EmojiRiddlePlayMode.ENDLESS_STAGE, game.playMode)
+        assertEquals(EmojiRiddleCategory.ALL, game.selectedCategory)
+
+        game.startSession()
+        assertEquals(EmojiRiddleStatus.PLAYING, game.status)
+        assertNotNull(game.currentRiddle)
+        assertEquals("選字盤應為 3 個 Row 共 18 格", 18, game.keycaps.size)
     }
 }

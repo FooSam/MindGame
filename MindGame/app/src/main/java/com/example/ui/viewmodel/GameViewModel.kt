@@ -3005,22 +3005,59 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         markGameAsViewed(GameType.EMOJI_RIDDLE)
         SoundManager.onGameSwitched()
+        emojiRiddleTimerJob?.cancel()
         _selectedCategory.value = GameCategory.BRAIN
         _selectedGameType.value = GameType.EMOJI_RIDDLE
         val engine = getOrCreateEmojiRiddleEngine()
-        engine.startSession(
+        // 改為先進入開局介紹與次選單大廳 (LOBBY)，等玩家選好主題／模式並按下「開始遊戲」才開局！
+        engine.enterLobby(
             mode = mode,
             selectedDuration = duration,
             category = category,
             difficultyFilter = initialQuestionDifficulty
         )
         syncEmojiRiddleState(engine)
+        _emojiRiddleRemainingMs.value = duration.durationMillis
 
         val lbDiff = duration.leaderboardDifficulty
         _leaderboardDifficulty.value = lbDiff
         loadLeaderboard(GameCategory.BRAIN.key, GameType.EMOJI_RIDDLE.key, lbDiff.key)
         _currentScreen.value = ScreenState.EMOJI_RIDDLE_GAME
+    }
+
+    /**
+     * 從開局次選單大廳點擊「開始遊戲」正式開局
+     */
+    fun launchEmojiRiddleFromLobby() {
+        SoundManager.playTapConfirm()
+        val engine = getOrCreateEmojiRiddleEngine()
+        engine.startSession(
+            mode = _emojiRiddleMode.value,
+            selectedDuration = _emojiRiddleDuration.value,
+            category = _emojiRiddleCategory.value,
+            difficultyFilter = _emojiRiddleQuestionDifficulty.value
+        )
+        syncEmojiRiddleState(engine)
+        val lbDiff = _emojiRiddleDuration.value.leaderboardDifficulty
+        _leaderboardDifficulty.value = lbDiff
+        loadLeaderboard(GameCategory.BRAIN.key, GameType.EMOJI_RIDDLE.key, lbDiff.key)
         restartEmojiRiddleTimerIfNeeded()
+    }
+
+    /**
+     * 從遊玩畫面返回次選單大廳
+     */
+    fun returnToEmojiRiddleLobby() {
+        emojiRiddleTimerJob?.cancel()
+        val engine = getOrCreateEmojiRiddleEngine()
+        engine.enterLobby(
+            mode = _emojiRiddleMode.value,
+            selectedDuration = _emojiRiddleDuration.value,
+            category = _emojiRiddleCategory.value,
+            difficultyFilter = _emojiRiddleQuestionDifficulty.value
+        )
+        syncEmojiRiddleState(engine)
+        _emojiRiddleRemainingMs.value = _emojiRiddleDuration.value.durationMillis
     }
 
     private fun restartEmojiRiddleTimerIfNeeded() {
@@ -3085,38 +3122,52 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (_emojiRiddleMode.value == newMode && _emojiRiddleStatus.value != EmojiRiddleStatus.COMPLETED) return
         SoundManager.playToggle()
         val engine = getOrCreateEmojiRiddleEngine()
-        engine.startSession(
-            mode = newMode,
-            selectedDuration = _emojiRiddleDuration.value,
-            category = _emojiRiddleCategory.value,
-            difficultyFilter = _emojiRiddleQuestionDifficulty.value
-        )
-        syncEmojiRiddleState(engine)
-        restartEmojiRiddleTimerIfNeeded()
+        if (engine.status == EmojiRiddleStatus.LOBBY || engine.status == EmojiRiddleStatus.IDLE) {
+            engine.updateLobbyConfig(mode = newMode)
+            syncEmojiRiddleState(engine)
+        } else {
+            engine.startSession(
+                mode = newMode,
+                selectedDuration = _emojiRiddleDuration.value,
+                category = _emojiRiddleCategory.value,
+                difficultyFilter = _emojiRiddleQuestionDifficulty.value
+            )
+            syncEmojiRiddleState(engine)
+            restartEmojiRiddleTimerIfNeeded()
+        }
     }
 
     fun selectEmojiRiddleDuration(newDuration: EmojiRiddleDuration) {
         SoundManager.playClick()
         val engine = getOrCreateEmojiRiddleEngine()
-        engine.startSession(
-            mode = EmojiRiddlePlayMode.TIMED_CHALLENGE,
-            selectedDuration = newDuration,
-            category = _emojiRiddleCategory.value,
-            difficultyFilter = _emojiRiddleQuestionDifficulty.value
-        )
         val lbDiff = newDuration.leaderboardDifficulty
-        _selectedDifficulty.value = lbDiff
         _leaderboardDifficulty.value = lbDiff
         loadLeaderboard(GameCategory.BRAIN.key, GameType.EMOJI_RIDDLE.key, lbDiff.key)
-        syncEmojiRiddleState(engine)
-        restartEmojiRiddleTimerIfNeeded()
+
+        if (engine.status == EmojiRiddleStatus.LOBBY || engine.status == EmojiRiddleStatus.IDLE) {
+            engine.updateLobbyConfig(mode = EmojiRiddlePlayMode.TIMED_CHALLENGE, selectedDuration = newDuration)
+            syncEmojiRiddleState(engine)
+            _emojiRiddleRemainingMs.value = newDuration.durationMillis
+        } else {
+            engine.startSession(
+                mode = EmojiRiddlePlayMode.TIMED_CHALLENGE,
+                selectedDuration = newDuration,
+                category = _emojiRiddleCategory.value,
+                difficultyFilter = _emojiRiddleQuestionDifficulty.value
+            )
+            syncEmojiRiddleState(engine)
+            restartEmojiRiddleTimerIfNeeded()
+        }
     }
 
     fun selectEmojiRiddleCategory(newCategory: EmojiRiddleCategory) {
         if (_emojiRiddleCategory.value == newCategory) return
         SoundManager.playClick()
         val engine = getOrCreateEmojiRiddleEngine()
-        if (engine.playMode == EmojiRiddlePlayMode.ENDLESS_STAGE) {
+        if (engine.status == EmojiRiddleStatus.LOBBY || engine.status == EmojiRiddleStatus.IDLE) {
+            engine.updateLobbyConfig(category = newCategory)
+            syncEmojiRiddleState(engine)
+        } else if (engine.playMode == EmojiRiddlePlayMode.ENDLESS_STAGE) {
             engine.changeCategoryInEndless(newCategory)
             syncEmojiRiddleState(engine)
         } else {

@@ -168,10 +168,10 @@ class LaserMazeTest {
         val expectedSizes = mapOf(
             GameDifficulty.BEGINNER to 5,
             GameDifficulty.INTERMEDIATE to 6,
-            GameDifficulty.ADVANCED to 8,
-            GameDifficulty.HARD to 9,
-            GameDifficulty.HELL to 10,
-            GameDifficulty.EPIC to 12
+            GameDifficulty.ADVANCED to 7,
+            GameDifficulty.HARD to 7,
+            GameDifficulty.HELL to 8,
+            GameDifficulty.EPIC to 9
         )
 
         for (diff in GameDifficulty.entries) {
@@ -203,10 +203,10 @@ class LaserMazeTest {
                 val expectedMinDist = when (diff) {
                     GameDifficulty.BEGINNER -> 4
                     GameDifficulty.INTERMEDIATE -> 5
-                    GameDifficulty.ADVANCED -> 7
-                    GameDifficulty.HARD -> 8
-                    GameDifficulty.HELL -> 9
-                    GameDifficulty.EPIC -> 11
+                    GameDifficulty.ADVANCED -> 6
+                    GameDifficulty.HARD -> 6
+                    GameDifficulty.HELL -> 7
+                    GameDifficulty.EPIC -> 8
                 }
                 assertTrue("曼哈頓距離應達標 (實際: $maxDist, 預期: $expectedMinDist, diff: $diff)", maxDist >= expectedMinDist)
             }
@@ -238,6 +238,56 @@ class LaserMazeTest {
                 if (board.grid[cr][cc] != null) break
                 cr += board.emitterDir.dy
                 cc += board.emitterDir.dx
+            }
+            assertTrue("題局 $i 真實最佳步數 parMoves 應 >= 2", board.parMoves >= 2)
+        }
+    }
+
+    @Test
+    fun testAllReceiversStrictlyOnOuterBorderAndNoClutterPieces() {
+        val random = Random(20261228)
+        for (diff in GameDifficulty.entries) {
+            for (level in 1..10) {
+                repeat(5) { trial ->
+                    val board = LaserMazeGenerator.generate(diff, level, random)
+                    assertTrue("關卡必須至少有 1 顆終點 ($diff Lv$level #$trial)", board.receivers.isNotEmpty())
+                    for ((r, c) in board.receivers) {
+                        val onBorder = LaserMazeGenerator.isBorderCell(r, c, board.gridSize)
+                        assertTrue(
+                            "【終點邊界鐵律】所有終點 100% 必須位於最外圍四條邊界，嚴禁落在中間！實際: ($r,$c) size=${board.gridSize} ($diff Lv$level #$trial)",
+                            onBorder
+                        )
+                    }
+                    // 驗證盤面零混淆黃色固定斜鏡與無用綠玻璃
+                    val clutterCount = board.grid.flatten().count {
+                        it?.type == OpticalPieceType.OBSTACLE_FIXED_MIRROR ||
+                            it?.type == OpticalPieceType.OBSTACLE_TINTED_GLASS
+                    }
+                    assertEquals("盤面不應出現混淆視聽的固定斜鏡或無用綠玻璃 ($diff Lv$level #$trial)", 0, clutterCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun test3DProjectorRoundTripPrecision() {
+        for (gridSize in listOf(5, 6, 7, 8, 9)) {
+            for (tilt in listOf(0f, 0.5f, 1f)) {
+                val projector = com.example.ui.screens.LaserMaze3DProjector(
+                    canvasWidth = 1080f,
+                    canvasHeight = 1400f,
+                    gridSize = gridSize,
+                    tiltFraction = tilt
+                )
+                for (r in 0 until gridSize) {
+                    for (c in 0 until gridSize) {
+                        val pt = projector.project(c + 0.5f, r + 0.5f, 0.22f)
+                        assertTrue("投影點 X 必須完整落於畫布內 (${pt.x})", pt.x in 0f..1080f)
+                        assertTrue("投影點 Y 必須完整落於畫布內 (${pt.y})", pt.y in 0f..1400f)
+                        val hit = projector.unprojectToCell(pt.x, pt.y, 0.22f)
+                        assertEquals("等距斜角 3D 逆投影必須 100% 精準命中 ($r,$c) [size=$gridSize, tilt=$tilt]", Pair(r, c), hit)
+                    }
+                }
             }
         }
     }

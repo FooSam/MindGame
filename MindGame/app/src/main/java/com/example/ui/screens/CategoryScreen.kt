@@ -975,12 +975,12 @@ private fun getGridLabel(gameType: GameType, difficulty: GameDifficulty): String
             GameDifficulty.EPIC -> "6階"
         }
         GameType.LASER_MAZE -> when (difficulty) {
-            GameDifficulty.BEGINNER -> "4x4"
-            GameDifficulty.INTERMEDIATE -> "5x5"
-            GameDifficulty.ADVANCED -> "6x6"
-            GameDifficulty.HARD -> "6x6"
-            GameDifficulty.HELL -> "7x7"
-            GameDifficulty.EPIC -> "8x8"
+            GameDifficulty.BEGINNER -> "5x5"
+            GameDifficulty.INTERMEDIATE -> "6x6"
+            GameDifficulty.ADVANCED -> "7x7"
+            GameDifficulty.HARD -> "7x7"
+            GameDifficulty.HELL -> "8x8"
+            GameDifficulty.EPIC -> "9x9"
         }
         GameType.CAT_TRAP -> when (difficulty) {
             GameDifficulty.BEGINNER -> "1~20關"
@@ -1070,12 +1070,12 @@ private fun getCellDesc(gameType: GameType, difficulty: GameDifficulty): String 
             GameDifficulty.EPIC -> "雙排6鍵 • 極限速度 • 雙腦神經裂變"
         }
         GameType.LASER_MAZE -> when (difficulty) {
-            GameDifficulty.BEGINNER -> "4x4 • 1水晶 • 10關"
-            GameDifficulty.INTERMEDIATE -> "5x5 • 雙面鏡 • 10關"
-            GameDifficulty.ADVANCED -> "6x6 • 分光稜鏡 • 10關"
-            GameDifficulty.HARD -> "6x6 • 立體隧道 • 10關"
-            GameDifficulty.HELL -> "7x7 • 平移地圖 • 10關"
-            GameDifficulty.EPIC -> "8x8 • 極限拓撲 • 10關"
+            GameDifficulty.BEGINNER -> "5x5 • 共線誘餌鏡 • 10關"
+            GameDifficulty.INTERMEDIATE -> "6x6 • 固定斜鏡逆推 • 10關"
+            GameDifficulty.ADVANCED -> "7x7 • 分光鏡＋濾光波長 • 10關"
+            GameDifficulty.HARD -> "7x7 • 時空傳送門躍遷 • 10關"
+            GameDifficulty.HELL -> "8x8 • 混光稜鏡＋多靶心 • 10關"
+            GameDifficulty.EPIC -> "9x9 • 全機關極限拓撲 • 10關"
         }
         GameType.CAT_TRAP -> when (difficulty) {
             GameDifficulty.BEGINNER -> "庭園初遇 (1~20關, 12~15天然水塘)"

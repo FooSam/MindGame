@@ -269,7 +269,7 @@ class SettingsAndViewModelTest {
         assertEquals(com.example.data.model.GameType.EMOJI_RIDDLE, viewModel.selectedGameType.value)
         assertEquals(com.example.data.model.GameType.EMOJI_RIDDLE, viewModel.expandedGameType.value)
 
-        // 2. 點擊 3 大橫條難度進入遊戲畫面
+        // 2. 點擊 3 大橫條難度進入開局次選單大廳 (LOBBY)，不突襲直接開局
         for (diff in listOf(
             com.example.data.model.GameDifficulty.BEGINNER,
             com.example.data.model.GameDifficulty.INTERMEDIATE,
@@ -277,19 +277,28 @@ class SettingsAndViewModelTest {
         )) {
             viewModel.selectDifficultyAndStart(diff)
             assertEquals(com.example.ui.viewmodel.ScreenState.EMOJI_RIDDLE_GAME, viewModel.currentScreen.value)
+            assertEquals(com.example.game.emojiriddle.EmojiRiddleStatus.LOBBY, viewModel.emojiRiddleStatus.value)
             assertEquals(diff, viewModel.emojiRiddleQuestionDifficulty.value)
         }
 
-        // 3. 測試切換至限時衝榜模式（3分鐘 / 5分鐘 / 10分鐘）與視窗切換防偷看暫停保護
+        // 3. 在次選單大廳切換至限時衝榜模式（5分鐘）並點擊「開始遊戲」正式開局，驗證視窗切換防偷看暫停保護
         viewModel.switchEmojiRiddlePlayMode(com.example.game.emojiriddle.EmojiRiddlePlayMode.TIMED_CHALLENGE)
         assertEquals(com.example.game.emojiriddle.EmojiRiddlePlayMode.TIMED_CHALLENGE, viewModel.emojiRiddleMode.value)
         viewModel.selectEmojiRiddleDuration(com.example.game.emojiriddle.EmojiRiddleDuration.FIVE_MIN)
         assertEquals(com.example.data.model.GameDifficulty.INTERMEDIATE, viewModel.leaderboardDifficulty.value)
+        assertEquals(com.example.game.emojiriddle.EmojiRiddleStatus.LOBBY, viewModel.emojiRiddleStatus.value)
+
+        viewModel.launchEmojiRiddleFromLobby()
+        assertEquals(com.example.game.emojiriddle.EmojiRiddleStatus.PLAYING, viewModel.emojiRiddleStatus.value)
 
         viewModel.onEmojiRiddleWindowPaused()
         assertEquals(com.example.game.emojiriddle.EmojiRiddleStatus.PAUSED_WINDOW, viewModel.emojiRiddleStatus.value)
         viewModel.resumeEmojiRiddleFromPause()
         assertEquals(com.example.game.emojiriddle.EmojiRiddleStatus.PLAYING, viewModel.emojiRiddleStatus.value)
+
+        // 驗證可從遊玩畫面平滑退回次選單大廳
+        viewModel.returnToEmojiRiddleLobby()
+        assertEquals(com.example.game.emojiriddle.EmojiRiddleStatus.LOBBY, viewModel.emojiRiddleStatus.value)
 
         // 4. R1 排行榜 3 分頁保護（即便先前選過 EPIC 難度，切到 EMOJI_RIDDLE 亦自動收斂至 BEGINNER=3分鐘榜）
         viewModel.setLeaderboardDifficultyFilter(com.example.data.model.GameDifficulty.EPIC)

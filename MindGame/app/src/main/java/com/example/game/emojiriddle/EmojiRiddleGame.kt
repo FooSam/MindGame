@@ -108,6 +108,39 @@ class EmojiRiddleGame(
         }
     }
 
+    /**
+     * 進入開局準備與次選單大廳（絕不突襲直接開局或偷跑計時）
+     */
+    fun enterLobby(
+        mode: EmojiRiddlePlayMode = playMode,
+        selectedDuration: EmojiRiddleDuration = duration,
+        category: EmojiRiddleCategory = selectedCategory,
+        difficultyFilter: GameDifficulty? = questionDifficultyFilter
+    ) {
+        playMode = mode
+        duration = selectedDuration
+        selectedCategory = category
+        questionDifficultyFilter = difficultyFilter
+        currentRiddle = null
+        answerSlots = emptyList()
+        keycaps = emptyList()
+        isWrongAnswerTriggered = false
+        status = EmojiRiddleStatus.LOBBY
+    }
+
+    /**
+     * 於準備大廳內自由切換主題、遊戲模式與挑戰時長
+     */
+    fun updateLobbyConfig(
+        mode: EmojiRiddlePlayMode = playMode,
+        selectedDuration: EmojiRiddleDuration = duration,
+        category: EmojiRiddleCategory = selectedCategory
+    ) {
+        playMode = mode
+        duration = selectedDuration
+        selectedCategory = category
+    }
+
     fun startSession(
         mode: EmojiRiddlePlayMode = playMode,
         selectedDuration: EmojiRiddleDuration = duration,
@@ -193,27 +226,52 @@ class EmojiRiddleGame(
         val ansLen = riddle.answer.length
         answerSlots = List(ansLen) { idx -> AnswerSlot(slotIndex = idx) }
 
-        val targetKeycapCount = when {
-            ansLen <= 4 -> 12
-            ansLen <= 6 -> 15
-            else -> 18
-        }
+        // 強制至少 3 個 Row（6 欄 × 3 列 = 18 格；長題目 6~8 字為 6 欄 × 4 列 = 24 格）
+        val targetKeycapCount = if (ansLen <= 5) 18 else 24
 
         val chars = ArrayList<Char>(targetKeycapCount)
         for (c in riddle.answer) {
             chars.add(c)
         }
 
-        val catChars = categoryCharPools[riddle.category] ?: distractorPool
         val answerUniqueSet = riddle.answer.toSet()
-        val candidateDistractors = catChars.filter { it !in answerUniqueSet }
-            .ifEmpty { distractorPool.filter { it !in answerUniqueSet } }
+
+        // 智慧干擾字選取：優先挑選同分類、相近難度與字數的詞彙用字，在中／高級大幅強化錯誤引導迷惑性
+        val sameCatRiddles = allRiddles.filter {
+            it.category == riddle.category && it.id != riddle.id
+        }
+        val similarDifficultyChars = sameCatRiddles
+            .filter { it.difficulty == riddle.difficulty || kotlin.math.abs(it.answer.length - ansLen) <= 1 }
+            .shuffled(random)
+            .take(16)
+            .flatMap { it.answer.toList() }
+            .distinct()
+            .filter { it !in answerUniqueSet }
+
+        val catChars = (categoryCharPools[riddle.category] ?: distractorPool)
+            .filter { it !in answerUniqueSet }
+            .shuffled(random)
+
+        val globalChars = distractorPool
+            .filter { it !in answerUniqueSet }
+            .shuffled(random)
+
+        val candidateDistractors = LinkedHashSet<Char>(targetKeycapCount * 2).apply {
+            // 中高級優先大量混入同主題近詞干擾字，初級則適度混入同類字
+            val prioritizedCount = when (riddle.difficulty) {
+                GameDifficulty.BEGINNER -> 6
+                GameDifficulty.INTERMEDIATE -> 12
+                else -> 18
+            }
+            addAll(similarDifficultyChars.take(prioritizedCount))
+            addAll(catChars)
+            addAll(globalChars)
+        }.toList()
 
         if (candidateDistractors.isNotEmpty()) {
-            val picked = candidateDistractors.shuffled(random)
             var idx = 0
             while (chars.size < targetKeycapCount) {
-                chars.add(picked[idx % picked.size])
+                chars.add(candidateDistractors[idx % candidateDistractors.size])
                 idx++
             }
         } else {

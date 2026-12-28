@@ -87,6 +87,16 @@ data class LaserRaySegment(
 )
 
 /**
+ * 光束受阻撞擊點 (供 3D 渲染引擎繪製明確阻斷火花，讓玩家一眼看懂為何光束中斷)
+ */
+data class LaserImpactPoint(
+    val row: Int,
+    val col: Int,
+    val colorHex: Long,
+    val isColorMismatch: Boolean = false
+)
+
+/**
  * 棋盤狀態
  */
 data class LaserBoardState(
@@ -100,11 +110,13 @@ data class LaserBoardState(
     val litReceiverIndices: Set<Int> = emptySet(),
     val isCleared: Boolean = false,
     val moveCount: Int = 0,
-    val receiverColors: Map<Pair<Int, Int>, Long> = emptyMap() // 接收水晶所屬波長需求
+    val receiverColors: Map<Pair<Int, Int>, Long> = emptyMap(), // 接收水晶所屬波長需求
+    val parMoves: Int = 4, // 本關真實最佳最少旋轉步數 (供 3 星評定與 HUD 參考)
+    val impactPoints: List<LaserImpactPoint> = emptyList() // 光束遭吸光石/鏡背/錯誤波長阻斷點
 )
 
 /**
- * 難度與關卡配置
+ * 難度與關卡配置 (5x5 ~ 9x9 全難度一屏完整可視，廢除盲目拖曳平移大空格)
  */
 data class LaserLevelConfig(
     val difficulty: GameDifficulty,
@@ -119,7 +131,8 @@ data class LaserLevelConfig(
     val allowFilters: Boolean = false,
     val allowSynthesizer: Boolean = false,
     val allowPortals: Boolean = false,
-    val allowResonance: Boolean = false
+    val allowResonance: Boolean = false,
+    val allowFixedMirrorOnPath: Boolean = false
 ) {
     companion object {
         fun getConfig(difficulty: GameDifficulty, levelIndex: Int): LaserLevelConfig {
@@ -131,89 +144,95 @@ data class LaserLevelConfig(
                     gridSize = 5, // 初級 5x5
                     targetReceivers = 1,
                     minBounces = 2 + (clampedLevel / 4), // 2~4 次轉折
-                    decoyCount = if (clampedLevel >= 5) 1 else 0,
+                    decoyCount = 1 + (clampedLevel / 6), // 1~2 個共線干擾鏡（保持盤面乾淨）
                     allowSplitter = false,
                     allowTunnel = false,
-                    obstacleCount = if (clampedLevel >= 7) 1 else 0,
+                    obstacleCount = if (clampedLevel >= 3) 2 else 1, // 立體實心高牆方塊
                     allowFilters = false,
                     allowSynthesizer = false,
                     allowPortals = false,
-                    allowResonance = false
+                    allowResonance = false,
+                    allowFixedMirrorOnPath = false
                 )
                 GameDifficulty.INTERMEDIATE -> LaserLevelConfig(
                     difficulty = difficulty,
                     levelIndex = clampedLevel,
                     gridSize = 6, // 中級 6x6
-                    targetReceivers = if (clampedLevel >= 6) 2 else 1,
-                    minBounces = 3 + (clampedLevel / 3), // 3~6 次轉折
-                    decoyCount = 1 + (clampedLevel / 4), // 1~3 個干擾鏡片
-                    allowSplitter = false,
+                    targetReceivers = if (clampedLevel >= 7) 2 else 1,
+                    minBounces = 3 + (clampedLevel / 4), // 3~5 次轉折
+                    decoyCount = 2 + (clampedLevel / 6), // 2~3 個共線干擾鏡
+                    allowSplitter = clampedLevel >= 7,
                     allowTunnel = false,
-                    obstacleCount = 1 + (clampedLevel / 3), // 1~4 個障礙物
-                    allowFilters = clampedLevel >= 5, // 5關起引入濾光鏡
+                    obstacleCount = 2 + (clampedLevel / 5),
+                    allowFilters = clampedLevel >= 6,
                     allowSynthesizer = false,
                     allowPortals = false,
-                    allowResonance = clampedLevel >= 5
+                    allowResonance = clampedLevel >= 6,
+                    allowFixedMirrorOnPath = false
                 )
                 GameDifficulty.ADVANCED -> LaserLevelConfig(
                     difficulty = difficulty,
                     levelIndex = clampedLevel,
-                    gridSize = 8, // 高級 8x8
+                    gridSize = 7, // 高級 7x7 (一屏清晰可視)
                     targetReceivers = 2,
-                    minBounces = 4 + (clampedLevel / 3),
-                    decoyCount = 2 + (clampedLevel / 3),
-                    allowSplitter = true, // 引入十字分光鏡
+                    minBounces = 4 + (clampedLevel / 4),
+                    decoyCount = 2 + (clampedLevel / 5),
+                    allowSplitter = true, // 十字分光鏡必經雙支線
                     allowTunnel = false,
-                    obstacleCount = 2 + (clampedLevel / 3),
-                    allowFilters = true,
-                    allowSynthesizer = clampedLevel >= 5, // 引入混光合成
+                    obstacleCount = 2 + (clampedLevel / 4),
+                    allowFilters = true, // 三原色濾光鏡嵌入支線
+                    allowSynthesizer = false,
                     allowPortals = false,
-                    allowResonance = true
+                    allowResonance = true,
+                    allowFixedMirrorOnPath = false
                 )
                 GameDifficulty.HARD -> LaserLevelConfig(
                     difficulty = difficulty,
                     levelIndex = clampedLevel,
-                    gridSize = 9, // 困難級 9x9
-                    targetReceivers = if (clampedLevel >= 7) 3 else 2,
-                    minBounces = 5 + (clampedLevel / 3),
-                    decoyCount = 3 + (clampedLevel / 3),
+                    gridSize = 7, // 困難級 7x7 高密度光學拓撲
+                    targetReceivers = 2,
+                    minBounces = 4 + (clampedLevel / 3),
+                    decoyCount = 3,
                     allowSplitter = true,
-                    allowTunnel = true, // 引入立體隧道格
-                    obstacleCount = 3 + (clampedLevel / 3),
+                    allowTunnel = true,
+                    obstacleCount = 3,
                     allowFilters = true,
-                    allowSynthesizer = true,
-                    allowPortals = clampedLevel >= 4, // 引入時空傳送門
-                    allowResonance = true
+                    allowSynthesizer = clampedLevel >= 6,
+                    allowPortals = true, // 時空傳送門嵌入正解光路
+                    allowResonance = true,
+                    allowFixedMirrorOnPath = false
                 )
                 GameDifficulty.HELL -> LaserLevelConfig(
                     difficulty = difficulty,
                     levelIndex = clampedLevel,
-                    gridSize = 10, // 地獄級 10x10
-                    targetReceivers = 3,
-                    minBounces = 6 + (clampedLevel / 3),
-                    decoyCount = 4 + (clampedLevel / 3),
+                    gridSize = 8, // 地獄級 8x8 一屏極致燒腦
+                    targetReceivers = if (clampedLevel >= 5) 3 else 2,
+                    minBounces = 5 + (clampedLevel / 4),
+                    decoyCount = 3 + (clampedLevel / 6),
                     allowSplitter = true,
                     allowTunnel = true,
-                    obstacleCount = 4 + (clampedLevel / 3),
+                    obstacleCount = 3 + (clampedLevel / 5),
                     allowFilters = true,
                     allowSynthesizer = true,
                     allowPortals = true,
-                    allowResonance = true
+                    allowResonance = true,
+                    allowFixedMirrorOnPath = false
                 )
                 GameDifficulty.EPIC -> LaserLevelConfig(
                     difficulty = difficulty,
                     levelIndex = clampedLevel,
-                    gridSize = 12, // 史詩級 12x12
-                    targetReceivers = if (clampedLevel >= 6) 4 else 3,
-                    minBounces = 7 + (clampedLevel / 3),
-                    decoyCount = 5 + (clampedLevel / 3),
+                    gridSize = 9, // 史詩級 9x9 全機關總動員一屏可視
+                    targetReceivers = 3,
+                    minBounces = 6 + (clampedLevel / 4),
+                    decoyCount = 4,
                     allowSplitter = true,
                     allowTunnel = true,
-                    obstacleCount = 5 + (clampedLevel / 3),
+                    obstacleCount = 4,
                     allowFilters = true,
                     allowSynthesizer = true,
                     allowPortals = true,
-                    allowResonance = true
+                    allowResonance = true,
+                    allowFixedMirrorOnPath = false
                 )
             }
         }

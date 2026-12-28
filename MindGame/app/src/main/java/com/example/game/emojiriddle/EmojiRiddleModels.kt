@@ -79,6 +79,7 @@ enum class EmojiRiddleTool(val titleKey: String, val descKey: String) {
 
 enum class EmojiRiddleStatus {
     IDLE,
+    LOBBY,
     PLAYING,
     PAUSED_WINDOW,
     SHOWING_EXPLANATION,

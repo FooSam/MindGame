@@ -1,5 +1,6 @@
 package com.example.ui.screens.emojiriddle
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,17 +30,20 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,9 +62,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -69,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.audio.SoundManager
 import com.example.data.model.AppLanguage
@@ -96,6 +100,7 @@ private val HudGold = Color(0xFFFFD54F)
 private val HudCyan = Color(0xFF38BDF8)
 private val HudEmerald = Color(0xFF10B981)
 private val HudRuby = Color(0xFFEF4444)
+private val LineGreen = Color(0xFF06C755)
 
 @Composable
 fun EmojiRiddleScreen(
@@ -126,6 +131,7 @@ fun EmojiRiddleScreen(
     showBriefingDialog: Boolean,
     pendingAdTool: EmojiRiddleTool?,
     onBackClick: () -> Unit,
+    onStartGameClick: () -> Unit = {},
     onLeaderboardClick: () -> Unit,
     onOpenBriefingClick: () -> Unit,
     onCloseBriefingClick: () -> Unit,
@@ -146,9 +152,14 @@ fun EmojiRiddleScreen(
     onDismissAdToolDialog: () -> Unit,
     onPlayAgainClick: () -> Unit
 ) {
-    // 視窗切換生命週期保護：限時衝榜模式切出視窗時自動凍結計時並遮蔽題目；無限闖關模式完整保留狀態
+    BackHandler {
+        SoundManager.playTapBack()
+        onBackClick()
+    }
+
+    // 視窗切換生命週期保護：限時衝榜模式切出視窗時自動凍結計時並遮蔽題目
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, playMode) {
+    DisposableEffect(lifecycleOwner, playMode, status) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 onWindowPaused()
@@ -160,174 +171,176 @@ fun EmojiRiddleScreen(
         }
     }
 
-    val stageTexture = rememberGameTextureBitmap(R.drawable.tex_emoji_stage)
-    val infiniteTransition = rememberInfiniteTransition(label = "EmojiStageAnim")
-    val shimmerTime by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.283f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ShimmerPhase"
-    )
-    val floatWave by infiniteTransition.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "FloatWave"
-    )
-
-    // 答錯時答案槽 Q 彈左右搖頭動畫
-    val shakeOffset = remember { Animatable(0f) }
-    LaunchedEffect(isWrongShake) {
-        if (isWrongShake) {
-            for (target in listOf(-14f, 14f, -10f, 10f, -5f, 5f, 0f)) {
-                shakeOffset.animateTo(target, animationSpec = tween(durationMillis = 45))
-            }
-        } else {
-            shakeOffset.snapTo(0f)
-        }
-    }
-
     val isDarkThemeStyle = appTheme == AppThemeStyle.DARK || appTheme == AppThemeStyle.MECHANICAL
 
     AppBackground(themeStyle = appTheme) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // 1. 頂部電競全息導航 HUD 膠囊
-            TopHolographicBar(
+        if (status == EmojiRiddleStatus.LOBBY || status == EmojiRiddleStatus.IDLE) {
+            // =====================================================================
+            // 1. 開局介紹與次選單準備大廳 (選主題、選模式與時長、按「開始遊戲」才開局)
+            // =====================================================================
+            EmojiRiddleLobbyView(
                 language = language,
-                onBackClick = onBackClick,
-                onOpenBriefingClick = onOpenBriefingClick,
-                onLeaderboardClick = onLeaderboardClick
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 2. 方案 G-A 雙模式切換器 (☕ 無限闖關 vs ⚡ 限時衝榜) + 數據碼錶列
-            ModeAndStatsControlRow(
-                language = language,
+                questionDifficulty = questionDifficulty,
                 playMode = playMode,
                 duration = duration,
-                score = score,
-                combo = combo,
-                remainingTimeMs = remainingTimeMs,
+                selectedCategory = selectedCategory,
+                categorySolvedCount = categorySolvedCount,
+                categoryTotalCount = categoryTotalCount,
+                onBackClick = onBackClick,
+                onLeaderboardClick = onLeaderboardClick,
+                onSelectCategory = onSelectCategory,
                 onSwitchMode = onSwitchMode,
                 onSelectDuration = onSelectDuration,
-                onShareLineClick = onShareLineClick,
-                onFinishEndlessClick = onFinishEndlessClick
+                onStartGameClick = onStartGameClick
+            )
+        } else {
+            // =====================================================================
+            // 2. 純淨大空間答題戰場 (移除冗餘選單，把空間還給 Emoji 舞台與 3~4 列選字盤)
+            // =====================================================================
+            val stageTexture = rememberGameTextureBitmap(R.drawable.tex_emoji_stage)
+            val infiniteTransition = rememberInfiniteTransition(label = "EmojiStageAnim")
+            val shimmerTime by infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 6.283f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "ShimmerPhase"
+            )
+            val floatWave by infiniteTransition.animateFloat(
+                initialValue = -3.5f,
+                targetValue = 3.5f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "FloatWave"
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 3. 8 大主題分類 3D 圖示橫向捲動晶片列 + 難度權重篩選
-            CategoryAndDifficultyFilterStrip(
-                language = language,
-                selectedCategory = selectedCategory,
-                questionDifficulty = questionDifficulty,
-                categorySolved = categorySolvedCount,
-                categoryTotal = categoryTotalCount,
-                onSelectCategory = onSelectCategory,
-                onSelectQuestionDifficulty = onSelectQuestionDifficulty
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 4. 中央 PBR 星光胡桃木 3D Emoji 燈箱舞台 (含 AGSL 原生 GPU 流光)
-            val isHiddenByPause = status == EmojiRiddleStatus.PAUSED_WINDOW
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.95f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .agslAmbientShimmer(timeSeconds = shimmerTime, intensity = 0.06f)
-                    .border(
-                        width = 1.8.dp,
-                        brush = Brush.linearGradient(
-                            listOf(
-                                HudGold.copy(alpha = 0.7f),
-                                HudCyan.copy(alpha = 0.6f),
-                                Color(0xFFA855F7).copy(alpha = 0.65f)
-                            )
-                        ),
-                        shape = RoundedCornerShape(24.dp)
-                    )
-            ) {
-                // PBR 背景材質貼圖 + 深邃燈箱漸層
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color(0xFF13112E), Color(0xFF1E1B4B), Color(0xFF0F172A))
-                        )
-                    )
-                    drawPbrTextureBackdrop(texture = stageTexture, alpha = 0.72f)
-                }
-
-                if (currentRiddle != null && !isHiddenByPause) {
-                    Stage3DEmojiShowcase(
-                        riddle = currentRiddle,
-                        language = language,
-                        floatWave = floatWave,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp)
-                    )
+            val shakeOffset = remember { Animatable(0f) }
+            LaunchedEffect(isWrongShake) {
+                if (isWrongShake) {
+                    for (target in listOf(-14f, 14f, -10f, 10f, -5f, 5f, 0f)) {
+                        shakeOffset.animateTo(target, animationSpec = tween(durationMillis = 45))
+                    }
+                } else {
+                    shakeOffset.snapTo(0f)
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 5. 2~8 字智慧自適應 3D 鎏金凹槽答案列
-            if (currentRiddle != null && !isHiddenByPause) {
-                AnswerSlotsSection(
-                    slots = answerSlots,
-                    isWrongShake = isWrongShake,
-                    shakeOffsetX = shakeOffset.value,
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // 精簡單排頂部全息狀態列 (返回次選單 + 主題難度 + 倒數/結算 + 連擊分數 + 說明/排行)
+                CompactGameplayHudBar(
                     language = language,
-                    onSlotClick = onSlotClick,
-                    onClearSlotsClick = onClearSlotsClick
+                    playMode = playMode,
+                    selectedCategory = selectedCategory,
+                    questionDifficulty = questionDifficulty,
+                    score = score,
+                    combo = combo,
+                    remainingTimeMs = remainingTimeMs,
+                    onBackClick = onBackClick,
+                    onFinishEndlessClick = onFinishEndlessClick,
+                    onOpenBriefingClick = onOpenBriefingClick,
+                    onLeaderboardClick = onLeaderboardClick
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 放大版中央 PBR 星光 3D Emoji 燈箱舞台
+                val isHiddenByPause = status == EmojiRiddleStatus.PAUSED_WINDOW
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1.02f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .agslAmbientShimmer(timeSeconds = shimmerTime, intensity = 0.06f)
+                        .border(
+                            width = 1.8.dp,
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    HudGold.copy(alpha = 0.72f),
+                                    HudCyan.copy(alpha = 0.62f),
+                                    Color(0xFFA855F7).copy(alpha = 0.65f)
+                                )
+                            ),
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color(0xFF13112E), Color(0xFF1E1B4B), Color(0xFF0F172A))
+                            )
+                        )
+                        drawPbrTextureBackdrop(texture = stageTexture, alpha = 0.72f)
+                    }
+
+                    if (currentRiddle != null && !isHiddenByPause) {
+                        Stage3DEmojiShowcase(
+                            riddle = currentRiddle,
+                            language = language,
+                            floatWave = floatWave,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 2~8 字自適應 3D 鎏金凹槽答案列
+                if (currentRiddle != null && !isHiddenByPause) {
+                    AnswerSlotsSection(
+                        slots = answerSlots,
+                        isWrongShake = isWrongShake,
+                        shakeOffsetX = shakeOffset.value,
+                        language = language,
+                        onSlotClick = onSlotClick,
+                        onClearSlotsClick = onClearSlotsClick
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 下方 3D 立體玉石鍵帽選字盤 (強制至少 3 個 Row：6x3 = 18 格或 6x4 = 24 格)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1.18f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!isHiddenByPause) {
+                        Jade3DKeycapGrid(
+                            keycaps = keycaps,
+                            isDarkKeycap = isDarkThemeStyle,
+                            onKeycapClick = onKeycapClick
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 底部雙行戰術列：LINE 求助(最左) + 3 大道具 (2 行字大小：第 1 行圖示與次數，第 2 行說明字)
+                BottomTacticalToolsBar(
+                    language = language,
+                    showLineHelp = playMode == EmojiRiddlePlayMode.ENDLESS_STAGE,
+                    revealCount = revealToolCount,
+                    mistCount = mistToolCount,
+                    skipCount = skipToolCount,
+                    onShareLineClick = onShareLineClick,
+                    onUseTool = onUseTool
                 )
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 6. 下方 3D 立體羊脂玉／曜石機械鍵帽選字盤
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1.05f),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!isHiddenByPause) {
-                    Jade3DKeycapGrid(
-                        keycaps = keycaps,
-                        isDarkKeycap = isDarkThemeStyle,
-                        onKeycapClick = onKeycapClick
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 7. 底部 3 大腦洞戰術道具膠囊列（次數歸 0 自動顯示 + 🎬 琥珀金邊框喚起獎勵廣告）
-            BottomTacticalToolsBar(
-                language = language,
-                revealCount = revealToolCount,
-                mistCount = mistToolCount,
-                skipCount = skipToolCount,
-                onUseTool = onUseTool
-            )
         }
 
-        // 配套全系列次世代彈窗
+        // 配套彈窗
         if (showBriefingDialog) {
             EmojiRiddleBriefingDialog(
                 language = language,
@@ -380,28 +393,415 @@ fun EmojiRiddleScreen(
     }
 }
 
+/**
+ * 開局準備與次選單大廳 (LOBBY)：
+ * - 清楚呈現遊戲簡介與上一頁選擇的難度（不再把初/中/高級塞進遊玩畫面裡）
+ * - 次選單 1：8 大主題題庫選擇
+ * - 次選單 2：無限闖關 / 限時衝榜 (3/5/10 分鐘) 選擇
+ * - 底部明確【開始遊戲】主按鈕
+ */
 @Composable
-private fun TopHolographicBar(
+private fun EmojiRiddleLobbyView(
     language: AppLanguage,
+    questionDifficulty: GameDifficulty?,
+    playMode: EmojiRiddlePlayMode,
+    duration: EmojiRiddleDuration,
+    selectedCategory: EmojiRiddleCategory,
+    categorySolvedCount: Int,
+    categoryTotalCount: Int,
     onBackClick: () -> Unit,
+    onLeaderboardClick: () -> Unit,
+    onSelectCategory: (EmojiRiddleCategory) -> Unit,
+    onSwitchMode: (EmojiRiddlePlayMode) -> Unit,
+    onSelectDuration: (EmojiRiddleDuration) -> Unit,
+    onStartGameClick: () -> Unit
+) {
+    val (diffLabel, diffBadgeColor, diffIconSlug, diffFallback) = when (questionDifficulty) {
+        GameDifficulty.BEGINNER -> Quad(
+            "${Localization.getString("diff_name_beginner", language)} • 100分/題",
+            HudEmerald, "1f331", "🌱"
+        )
+        GameDifficulty.INTERMEDIATE -> Quad(
+            "${Localization.getString("diff_name_intermediate", language)} • 180分/題",
+            HudCyan, "1f9e9", "🧩"
+        )
+        GameDifficulty.ADVANCED -> Quad(
+            "${Localization.getString("diff_name_advanced", language)} • 280分/題",
+            Color(0xFFF59E0B), "1f525", "🔥"
+        )
+        else -> Quad(
+            Localization.getString("emojiriddle_diff_all_mix", language),
+            HudGold, "1f3b2", "🎲"
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // 頂部導航列
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = HudObsidian,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, HudCyan.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = {
+                            SoundManager.playTapBack()
+                            onBackClick()
+                        },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.1f),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Fluent3DEmojiIcon(slug = "1f914", fallbackEmoji = "🤔", size = 26.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = Localization.getString("game_emoji_riddle", language),
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp
+                    )
+                }
+
+                Surface(
+                    onClick = {
+                        SoundManager.playClick()
+                        onLeaderboardClick()
+                    },
+                    shape = CircleShape,
+                    color = HudGold.copy(alpha = 0.18f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = "Leaderboard",
+                            tint = HudGold,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 中間可滾動設定區（確保小螢幕也完整顯示不裁切）
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. 遊戲介紹與當前已選難度卡
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = HudObsidian,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.2.dp, diffBadgeColor.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Fluent3DEmojiIcon(slug = diffIconSlug, fallbackEmoji = diffFallback, size = 22.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = diffBadgeColor.copy(alpha = 0.2f)
+                            ) {
+                                Text(
+                                    text = diffLabel,
+                                    color = diffBadgeColor,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = String.format(
+                                Localization.getString("emojiriddle_collected_fmt", language),
+                                categorySolvedCount,
+                                categoryTotalCount
+                            ),
+                            color = HudGold,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = Localization.getString("emojiriddle_briefing_desc", language),
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+
+            // 2. 次選單 1：選擇主題題庫 (8 大分類 2x4 整齊卡片)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "🎯 選擇題庫主題",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp
+                )
+
+                val catRows = EmojiRiddleCategory.entries.chunked(2)
+                catRows.forEach { rowCats ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowCats.forEach { cat ->
+                            val isSel = cat == selectedCategory
+                            Surface(
+                                onClick = { onSelectCategory(cat) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSel) Color(0xFF312E81) else HudObsidian.copy(alpha = 0.82f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(
+                                        width = if (isSel) 1.8.dp else 1.dp,
+                                        color = if (isSel) HudGold else Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Fluent3DEmojiIcon(
+                                        slug = cat.iconSlug,
+                                        fallbackEmoji = cat.iconEmoji,
+                                        size = 22.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Text(
+                                        text = cat.getDisplayName(language),
+                                        color = if (isSel) HudGold else Color(0xFFE2E8F0),
+                                        fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Medium,
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. 次選單 2：選擇遊戲方式 (無限闖關 vs 限時衝榜)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "🎮 選擇遊戲方式",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val isEndless = playMode == EmojiRiddlePlayMode.ENDLESS_STAGE
+                    Surface(
+                        onClick = { onSwitchMode(EmojiRiddlePlayMode.ENDLESS_STAGE) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isEndless) Color(0xFF064E3B) else HudObsidian.copy(alpha = 0.82f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(
+                                width = if (isEndless) 1.8.dp else 1.dp,
+                                color = if (isEndless) HudEmerald else Color.White.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = Localization.getString(EmojiRiddlePlayMode.ENDLESS_STAGE.titleKey, language),
+                                color = if (isEndless) Color(0xFF6EE7B7) else Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.5.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "不限時間暢玩・附妙解小卡與 LINE 求助",
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+                    }
+
+                    val isTimed = playMode == EmojiRiddlePlayMode.TIMED_CHALLENGE
+                    Surface(
+                        onClick = { onSwitchMode(EmojiRiddlePlayMode.TIMED_CHALLENGE) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isTimed) Color(0xFF78350F) else HudObsidian.copy(alpha = 0.82f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(
+                                width = if (isTimed) 1.8.dp else 1.dp,
+                                color = if (isTimed) HudGold else Color.White.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = Localization.getString(EmojiRiddlePlayMode.TIMED_CHALLENGE.titleKey, language),
+                                color = if (isTimed) HudGold else Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.5.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "倒數計時搶答・連擊衝分登全球排行榜",
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+                    }
+                }
+
+                // 選擇限時衝榜時，顯示 3 / 5 / 10 分鐘時長選項
+                if (playMode == EmojiRiddlePlayMode.TIMED_CHALLENGE) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EmojiRiddleDuration.entries.forEach { dur ->
+                            val isSel = dur == duration
+                            Surface(
+                                onClick = { onSelectDuration(dur) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSel) HudCyan else HudObsidian,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(
+                                        width = 1.2.dp,
+                                        color = if (isSel) Color.White else HudCyan.copy(alpha = 0.35f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                            ) {
+                                Text(
+                                    text = "⏱ " + Localization.getString(dur.labelKey, language),
+                                    color = if (isSel) Color(0xFF0F172A) else Color(0xFFE2E8F0),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.5.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 4. 醒目底部主行動按鈕：開始遊戲
+        Button(
+            onClick = onStartGameClick,
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (playMode == EmojiRiddlePlayMode.ENDLESS_STAGE) HudEmerald else Color(0xFFF59E0B)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = if (playMode == EmojiRiddlePlayMode.ENDLESS_STAGE) Color.White else Color(0xFF0F172A),
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = Localization.getString("start_game", language),
+                color = if (playMode == EmojiRiddlePlayMode.ENDLESS_STAGE) Color.White else Color(0xFF0F172A),
+                fontWeight = FontWeight.Black,
+                fontSize = 17.sp
+            )
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+/**
+ * 遊戲進行中極簡單排全息狀態列（把所有垂直空間還給 3D Emoji 舞台與 3~4 列選字盤）
+ */
+@Composable
+private fun CompactGameplayHudBar(
+    language: AppLanguage,
+    playMode: EmojiRiddlePlayMode,
+    selectedCategory: EmojiRiddleCategory,
+    questionDifficulty: GameDifficulty?,
+    score: Int,
+    combo: Int,
+    remainingTimeMs: Long,
+    onBackClick: () -> Unit,
+    onFinishEndlessClick: () -> Unit,
     onOpenBriefingClick: () -> Unit,
     onLeaderboardClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = HudObsidian,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, HudCyan.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+            .border(1.dp, HudCyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 7.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // 左側：返回準備大廳 + 主題與難度標示
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Surface(
                     onClick = {
                         SoundManager.playTapBack()
@@ -409,57 +809,124 @@ private fun TopHolographicBar(
                     },
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.1f),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             tint = Color.White,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Fluent3DEmojiIcon(slug = "1f914", fallbackEmoji = "🤔", size = 24.dp)
                 Spacer(modifier = Modifier.width(6.dp))
+                Fluent3DEmojiIcon(
+                    slug = selectedCategory.iconSlug,
+                    fallbackEmoji = selectedCategory.iconEmoji,
+                    size = 20.dp
+                )
+                Spacer(modifier = Modifier.width(5.dp))
                 Column {
                     Text(
-                        text = Localization.getString("game_emoji_riddle", language),
+                        text = selectedCategory.getDisplayName(language),
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp,
+                        fontSize = 12.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (language != AppLanguage.TRADITIONAL_CHINESE) {
-                        Text(
-                            text = Localization.getString("emojiriddle_chinese_badge", language),
-                            color = HudGold,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
+                    val diffText = when (questionDifficulty) {
+                        GameDifficulty.BEGINNER -> Localization.getString("diff_name_beginner", language)
+                        GameDifficulty.INTERMEDIATE -> Localization.getString("diff_name_intermediate", language)
+                        GameDifficulty.ADVANCED -> Localization.getString("diff_name_advanced", language)
+                        else -> Localization.getString("emojiriddle_diff_all_mix", language)
                     }
+                    Text(
+                        text = diffText,
+                        color = HudCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 中間／右側：倒數碼錶(限時) 或 結算鈕(無限) + 分數連擊 + 說明/排行
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (playMode == EmojiRiddlePlayMode.TIMED_CHALLENGE) {
+                    val isUrgent = remainingTimeMs <= 15_000L
+                    val totalSec = remainingTimeMs / 1000L
+                    val timerText = String.format("⏱%02d:%02d", totalSec / 60L, totalSec % 60L)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isUrgent) Color(0xDD7F1D1D) else Color(0xFF1E293B),
+                        modifier = Modifier.border(
+                            1.dp,
+                            if (isUrgent) HudRuby else HudCyan.copy(alpha = 0.7f),
+                            RoundedCornerShape(10.dp)
+                        )
+                    ) {
+                        Text(
+                            text = timerText,
+                            color = if (isUrgent) Color(0xFFFECACA) else HudCyan,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    Surface(
+                        onClick = onFinishEndlessClick,
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF1E293B),
+                        modifier = Modifier.border(1.dp, HudCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    ) {
+                        Text(
+                            text = "🏁" + Localization.getString("emojiriddle_finish_stage", language),
+                            color = HudCyan,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF1E293B),
+                    modifier = Modifier.border(1.dp, HudGold.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                ) {
+                    Text(
+                        text = if (combo >= 2) "🔥x$combo ★$score" else "★$score",
+                        color = HudGold,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                    )
+                }
+
                 Surface(
                     onClick = onOpenBriefingClick,
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.1f),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                             contentDescription = "Help",
                             tint = HudCyan,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
+
                 Surface(
                     onClick = {
                         SoundManager.playClick()
@@ -467,312 +934,18 @@ private fun TopHolographicBar(
                     },
                     shape = CircleShape,
                     color = HudGold.copy(alpha = 0.16f),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.EmojiEvents,
                             contentDescription = "Leaderboard",
                             tint = HudGold,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ModeAndStatsControlRow(
-    language: AppLanguage,
-    playMode: EmojiRiddlePlayMode,
-    duration: EmojiRiddleDuration,
-    score: Int,
-    combo: Int,
-    remainingTimeMs: Long,
-    onSwitchMode: (EmojiRiddlePlayMode) -> Unit,
-    onSelectDuration: (EmojiRiddleDuration) -> Unit,
-    onShareLineClick: () -> Unit,
-    onFinishEndlessClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        // 第一排：雙模式切換膠囊 + 即時總分與連擊徽章
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = HudObsidian,
-                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
-            ) {
-                Row(modifier = Modifier.padding(3.dp)) {
-                    EmojiRiddlePlayMode.entries.forEach { m ->
-                        val selected = m == playMode
-                        val bg = if (selected) {
-                            if (m == EmojiRiddlePlayMode.ENDLESS_STAGE) HudEmerald else Color(0xFFD97706)
-                        } else {
-                            Color.Transparent
-                        }
-                        Surface(
-                            onClick = { onSwitchMode(m) },
-                            shape = RoundedCornerShape(11.dp),
-                            color = bg
-                        ) {
-                            Text(
-                                text = Localization.getString(m.titleKey, language),
-                                color = if (selected) Color.White else Color(0xFFCBD5E1),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (combo >= 2) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xCC9A3412),
-                        modifier = Modifier.border(1.dp, HudGold, RoundedCornerShape(12.dp))
-                    ) {
-                        Text(
-                            text = "🔥x$combo",
-                            color = HudGold,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = HudObsidian,
-                    modifier = Modifier.border(1.dp, HudGold.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                ) {
-                    Text(
-                        text = "★ $score",
-                        color = HudGold,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.5.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        }
-
-        // 第二排：依模式呈現「LINE 求助 & 階段結算」或「3/5/10 分鐘時長選擇 & 倒數碼錶」
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (playMode == EmojiRiddlePlayMode.ENDLESS_STAGE) {
-                // 無限闖關模式：一鍵自動截圖傳 LINE 求助 + 階段結算
-                Surface(
-                    onClick = onShareLineClick,
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF06C755), // LINE 經典亮綠識別色
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "📸 " + Localization.getString("emojiriddle_share_line", language),
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = onFinishEndlessClick,
-                    shape = RoundedCornerShape(12.dp),
-                    color = HudObsidian,
-                    modifier = Modifier.border(1.dp, HudCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                ) {
-                    Text(
-                        text = "🏁 " + Localization.getString("emojiriddle_finish_stage", language),
-                        color = HudCyan,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.5.sp,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                    )
-                }
-            } else {
-                // 限時衝榜模式：3分鐘 / 5分鐘 / 10分鐘 切換 + 高精數位倒數碼錶
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    EmojiRiddleDuration.entries.forEach { dur ->
-                        val isSel = dur == duration
-                        Surface(
-                            onClick = { onSelectDuration(dur) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSel) HudCyan else HudObsidian,
-                            modifier = Modifier.border(
-                                width = 1.dp,
-                                color = if (isSel) Color.White else HudCyan.copy(alpha = 0.3f),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                        ) {
-                            Text(
-                                text = Localization.getString(dur.labelKey, language),
-                                color = if (isSel) Color(0xFF0F172A) else Color(0xFFE2E8F0),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-
-                val isUrgent = remainingTimeMs <= 15_000L
-                val totalSec = remainingTimeMs / 1000L
-                val mins = totalSec / 60L
-                val secs = totalSec % 60L
-                val tenths = (remainingTimeMs % 1000L) / 100L
-                val timerText = String.format("⏱ %02d:%02d.%d", mins, secs, tenths)
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isUrgent) Color(0xDD7F1D1D) else HudObsidian,
-                    modifier = Modifier.border(
-                        width = 1.2.dp,
-                        color = if (isUrgent) HudRuby else HudCyan,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                ) {
-                    Text(
-                        text = timerText,
-                        color = if (isUrgent) Color(0xFFFECACA) else HudCyan,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.5.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryAndDifficultyFilterStrip(
-    language: AppLanguage,
-    selectedCategory: EmojiRiddleCategory,
-    questionDifficulty: GameDifficulty?,
-    categorySolved: Int,
-    categoryTotal: Int,
-    onSelectCategory: (EmojiRiddleCategory) -> Unit,
-    onSelectQuestionDifficulty: (GameDifficulty?) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp)
-        ) {
-            items(EmojiRiddleCategory.entries) { cat ->
-                val selected = cat == selectedCategory
-                Surface(
-                    onClick = { onSelectCategory(cat) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) Color(0xFF312E81) else HudObsidian.copy(alpha = 0.78f),
-                    modifier = Modifier.border(
-                        width = if (selected) 1.5.dp else 0.8.dp,
-                        color = if (selected) HudGold else Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Fluent3DEmojiIcon(
-                            slug = cat.iconSlug,
-                            fallbackEmoji = cat.iconEmoji,
-                            size = 17.dp
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = cat.getDisplayName(language),
-                            color = if (selected) HudGold else Color(0xFFE2E8F0),
-                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        // 難度權重晶片 + 收集圖鑑進度
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val diffOptions: List<Pair<GameDifficulty?, String>> = listOf(
-                    null to Localization.getString("emojiriddle_diff_all_mix", language),
-                    GameDifficulty.BEGINNER to "${Localization.getString("diff_name_beginner", language)}100",
-                    GameDifficulty.INTERMEDIATE to "${Localization.getString("diff_name_intermediate", language)}180",
-                    GameDifficulty.ADVANCED to "${Localization.getString("diff_name_advanced", language)}280"
-                )
-                diffOptions.forEach { (diffOpt, label) ->
-                    val isSel = questionDifficulty == diffOpt
-                    Surface(
-                        onClick = { onSelectQuestionDifficulty(diffOpt) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSel) HudGold.copy(alpha = 0.22f) else HudObsidian.copy(alpha = 0.65f),
-                        modifier = Modifier.border(
-                            width = 0.8.dp,
-                            color = if (isSel) HudGold else Color.White.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (isSel) HudGold else Color(0xFFCBD5E1),
-                            fontSize = 10.sp,
-                            fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = String.format(
-                    Localization.getString("emojiriddle_collected_fmt", language),
-                    categorySolved,
-                    categoryTotal
-                ),
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold
-            )
         }
     }
 }
@@ -791,7 +964,6 @@ private fun Stage3DEmojiShowcase(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // 舞台頂部：題目分類線索 + 字數提示 + 單題分數徽章
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -815,7 +987,7 @@ private fun Stage3DEmojiShowcase(
                     Text(
                         text = "${riddle.category.getDisplayName(language)} • ${String.format(Localization.getString("emojiriddle_chars_hint_fmt", language), riddle.answer.length)}",
                         color = Color(0xFFE2E8F0),
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -831,13 +1003,12 @@ private fun Stage3DEmojiShowcase(
                     color = HudGold,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
 
-        // 舞台中央：3D 水晶懸浮台座 + 真 3D Fluent Emoji 立體圖素（點擊具備 Q 彈果凍縮放回彈！）
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -846,10 +1017,10 @@ private fun Stage3DEmojiShowcase(
         ) {
             val count = riddle.emojiSlugs.size.coerceAtLeast(1)
             val pedestalSize: Dp = when {
-                count <= 2 -> (maxWidth / 3.2f).coerceAtMost(96.dp)
-                count == 3 -> (maxWidth / 4.0f).coerceAtMost(82.dp)
-                count == 4 -> (maxWidth / 5.1f).coerceAtMost(68.dp)
-                else -> (maxWidth / (count + 1.3f)).coerceAtMost(56.dp)
+                count <= 2 -> (maxWidth / 2.8f).coerceAtMost(108.dp)
+                count == 3 -> (maxWidth / 3.7f).coerceAtMost(92.dp)
+                count == 4 -> (maxWidth / 4.8f).coerceAtMost(76.dp)
+                else -> (maxWidth / (count + 1.2f)).coerceAtMost(62.dp)
             }
 
             Row(
@@ -872,7 +1043,6 @@ private fun Stage3DEmojiShowcase(
                         label = "EmojiBounce$idx"
                     )
 
-                    // 3D 琉璃水晶懸浮台座
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(0, bobOffset) }
@@ -910,7 +1080,7 @@ private fun Stage3DEmojiShowcase(
                         Fluent3DEmojiIcon(
                             slug = slug,
                             fallbackEmoji = riddle.emojis.getOrElse(idx) { "❓" },
-                            size = pedestalSize * 0.74f
+                            size = pedestalSize * 0.76f
                         )
                     }
 
@@ -919,7 +1089,7 @@ private fun Stage3DEmojiShowcase(
                             text = "＋",
                             color = HudGold.copy(alpha = 0.85f),
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = if (count <= 3) 18.sp else 14.sp,
+                            fontSize = if (count <= 3) 20.sp else 15.sp,
                             modifier = Modifier.padding(horizontal = if (count <= 3) 6.dp else 2.dp)
                         )
                     }
@@ -927,11 +1097,10 @@ private fun Stage3DEmojiShowcase(
             }
         }
 
-        // 舞台底部編號浮水印
         Text(
             text = "#${riddle.id}  •  ${riddle.hintTag}",
             color = Color(0xFF94A3B8),
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
     }
@@ -954,9 +1123,9 @@ private fun AnswerSlotsSection(
     }
 
     val slotSize = when {
-        slots.size <= 4 -> 50.dp
-        slots.size == 5 -> 45.dp
-        slots.size == 6 -> 41.dp
+        slots.size <= 4 -> 52.dp
+        slots.size == 5 -> 47.dp
+        slots.size == 6 -> 43.dp
         else -> 44.dp
     }
 
@@ -1064,7 +1233,7 @@ private fun AnswerSlotsSection(
 }
 
 /**
- * 3D 立體羊脂玉／曜石機械鍵帽選字盤（具備 4dp 實體側面厚度與真實物理按壓下沉位移！）
+ * 3D 立體羊脂玉／曜石機械鍵帽選字盤（固定 6 欄，18 格 = 3 Rows / 24 格 = 4 Rows）
  */
 @Composable
 private fun Jade3DKeycapGrid(
@@ -1073,23 +1242,19 @@ private fun Jade3DKeycapGrid(
     onKeycapClick: (Int) -> Unit
 ) {
     if (keycaps.isEmpty()) return
-    val cols = when {
-        keycaps.size <= 12 -> 6
-        keycaps.size <= 15 -> 5
-        else -> 6
-    }
+    val cols = 6
     val rows = keycaps.chunked(cols)
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        val hGap = 7.dp
-        val vGap = 9.dp
-        val rowCount = rows.size.coerceAtLeast(1)
+        val hGap = 6.dp
+        val vGap = 7.dp
+        val rowCount = rows.size.coerceAtLeast(3)
         val maxTileW = (maxWidth - hGap * (cols - 1)) / cols
         val maxTileH = (maxHeight - vGap * (rowCount - 1)) / rowCount
-        val tileW = maxTileW.coerceAtMost(62.dp)
+        val tileW = maxTileW.coerceAtMost(58.dp)
         val tileH = maxTileH.coerceAtMost(54.dp)
 
         Column(
@@ -1132,12 +1297,11 @@ private fun Jade3DSingleKeycap(
     val pressOffset = if (isPressed && isInteractive) 3.dp else 0.dp
 
     if (tile.isEliminatedByMistTool) {
-        // 已被「掃除迷霧」炸除之殘影凹槽
         Box(
             modifier = Modifier
                 .size(width, height)
                 .alpha(0.18f)
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color.Black.copy(alpha = 0.25f)),
             contentAlignment = Alignment.Center
         ) {
@@ -1147,13 +1311,12 @@ private fun Jade3DSingleKeycap(
     }
 
     if (tile.isUsedInSlot) {
-        // 已填入上方答案槽之空底座凹槽
         Box(
             modifier = Modifier
                 .size(width, height)
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF0F172A).copy(alpha = 0.42f))
-                .border(1.dp, HudCyan.copy(alpha = 0.22f), RoundedCornerShape(13.dp))
+                .border(1.dp, HudCyan.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
         )
         return
     }
@@ -1162,7 +1325,6 @@ private fun Jade3DSingleKeycap(
     val topBrush = if (isDarkKeycap) {
         Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B)))
     } else {
-        // 溫潤立體羊脂白玉漸層
         Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9), Color(0xFFE2E8F0)))
     }
     val textColor = if (isDarkKeycap) Color(0xFFF8FAFC) else Color(0xFF0F172A)
@@ -1177,29 +1339,27 @@ private fun Jade3DSingleKeycap(
                 onClick = onClick
             )
     ) {
-        // 底層 3D 實體側面厚度座
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = sideDepth)
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(sideWallColor)
         )
 
-        // 頂層受光玉石鍵帽面（按壓時真實 Z 軸向下位移）
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height - sideDepth)
                 .offset(y = pressOffset)
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(brush = topBrush)
                 .border(
                     width = 1.3.dp,
                     brush = Brush.verticalGradient(
                         listOf(topHighlight, sideWallColor.copy(alpha = 0.35f))
                     ),
-                    shape = RoundedCornerShape(13.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1207,25 +1367,80 @@ private fun Jade3DSingleKeycap(
                 text = tile.char.toString(),
                 color = textColor,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = (height.value * 0.42f).coerceIn(18f, 24f).sp
+                fontSize = (height.value * 0.42f).coerceIn(17f, 23f).sp
             )
         }
     }
 }
 
+/**
+ * 底部雙行戰術列：
+ * - 無限闖關模式：最左側配置 [LINE求助] + 3 大道具（共 4 鍵並排）
+ * - 限時衝榜模式：3 大道具並排（隱藏 LINE 求助維持公平防弊）
+ * - 每顆按鈕皆為 2 行字高度：第 1 行「圖示＋次數/標章」，第 2 行「完整說明字」
+ */
 @Composable
 private fun BottomTacticalToolsBar(
     language: AppLanguage,
+    showLineHelp: Boolean,
     revealCount: Int,
     mistCount: Int,
     skipCount: Int,
+    onShareLineClick: () -> Unit,
     onUseTool: (EmojiRiddleTool) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        TacticalToolPill(
+        if (showLineHelp) {
+            Surface(
+                onClick = onShareLineClick,
+                shape = RoundedCornerShape(14.dp),
+                color = LineGreen,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(58.dp)
+                    .border(1.2.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "LINE",
+                            color = Color.White,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    Text(
+                        text = Localization.getString("emojiriddle_share_line", language),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        TacticalToolTwoLinePill(
             slug = "1f4a1",
             emoji = "💡",
             label = Localization.getString("emojiriddle_tool_reveal", language),
@@ -1234,7 +1449,7 @@ private fun BottomTacticalToolsBar(
             modifier = Modifier.weight(1f),
             onClick = { onUseTool(EmojiRiddleTool.REVEAL_CHAR) }
         )
-        TacticalToolPill(
+        TacticalToolTwoLinePill(
             slug = "1f9f9",
             emoji = "🧹",
             label = Localization.getString("emojiriddle_tool_mist", language),
@@ -1243,7 +1458,7 @@ private fun BottomTacticalToolsBar(
             modifier = Modifier.weight(1f),
             onClick = { onUseTool(EmojiRiddleTool.CLEAR_MIST) }
         )
-        TacticalToolPill(
+        TacticalToolTwoLinePill(
             slug = "23ed",
             emoji = "⏭️",
             label = Localization.getString("emojiriddle_tool_skip", language),
@@ -1256,7 +1471,7 @@ private fun BottomTacticalToolsBar(
 }
 
 @Composable
-private fun TacticalToolPill(
+private fun TacticalToolTwoLinePill(
     slug: String,
     emoji: String,
     label: String,
@@ -1270,52 +1485,54 @@ private fun TacticalToolPill(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = HudObsidian,
         modifier = modifier
-            .height(48.dp)
+            .height(58.dp)
             .border(
                 width = if (isEmpty) 1.6.dp else 1.1.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(14.dp)
             )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 4.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly
         ) {
+            // 第 1 行：3D 圖示 ＋ 次數徽章
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.Center
             ) {
-                Fluent3DEmojiIcon(slug = slug, fallbackEmoji = emoji, size = 20.dp)
+                Fluent3DEmojiIcon(slug = slug, fallbackEmoji = emoji, size = 18.dp)
                 Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = label,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = if (isEmpty) Color(0xFFF59E0B).copy(alpha = 0.25f) else accent.copy(alpha = 0.2f)
+                ) {
+                    Text(
+                        text = if (isEmpty) "+🎬" else "$count",
+                        color = if (isEmpty) HudGold else accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
             }
 
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = if (isEmpty) Color(0xFFF59E0B).copy(alpha = 0.25f) else accent.copy(alpha = 0.2f)
-            ) {
-                Text(
-                    text = if (isEmpty) "+🎬" else "$count",
-                    color = if (isEmpty) HudGold else accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
+            // 第 2 行：完整說明字
+            Text(
+                text = label,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
